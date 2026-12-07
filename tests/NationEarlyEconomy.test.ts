@@ -602,6 +602,8 @@ describe("Nation first structures with a high starting gold", () => {
   const firstOfEach = [
     UnitType.MissileSilo,
     UnitType.SAMLauncher,
+    // Each SAM gets a radar to extend its reach.
+    UnitType.Radar,
     UnitType.Port,
     UnitType.Factory,
     UnitType.City,

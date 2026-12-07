@@ -32,6 +32,14 @@ const WARSHIP_SELECTION_RADIUS = 10;
  * click controller. The "Controller" pattern: main-thread analog of the
  * worker's Execution (init + tick + event subscriptions).
  */
+/** Units a click or a box selects and sends: ships, and rods from god (whose
+ *  move order is where to drop). */
+const SELECTABLE_TYPES = [
+  UnitType.Warship,
+  UnitType.Submarine,
+  UnitType.RodFromGod,
+] as const;
+
 export class WarshipSelectionController implements Controller {
   // Currently selected single warship (game-logic readers use this; the
   // visual is drawn by WebGL SelectionBoxPass).
@@ -143,7 +151,7 @@ export class WarshipSelectionController implements Controller {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer) return [];
     return this.game
-      .units(UnitType.Warship)
+      .units(...SELECTABLE_TYPES)
       .filter(
         (unit) =>
           unit.isActive() &&
@@ -177,12 +185,23 @@ export class WarshipSelectionController implements Controller {
       if (!this.game.isValidCoord(cell.x, cell.y)) return;
       clickRef = this.game.ref(cell.x, cell.y);
     }
-    if (!this.game.isWater(clickRef)) return;
+    // Ships sail only to water; a rod from god can be told to drop anywhere.
+    const water = this.game.isWater(clickRef);
+    const isRod = (u: UnitView) => u.type() === UnitType.RodFromGod;
+    if (
+      !water &&
+      !(this.selectedUnit !== null && isRod(this.selectedUnit)) &&
+      !this.multiSelectedWarships.some(isRod)
+    ) {
+      return;
+    }
 
     if (this.multiSelectedWarships.length > 0) {
       const myPlayer = this.game.myPlayer();
       const activeIds = this.multiSelectedWarships
-        .filter((u) => u.isActive() && u.owner() === myPlayer)
+        .filter(
+          (u) => u.isActive() && u.owner() === myPlayer && (water || isRod(u)),
+        )
         .map((u) => u.id());
 
       if (activeIds.length > 0) {
@@ -257,7 +276,7 @@ export class WarshipSelectionController implements Controller {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer) return;
 
-    const selected = this.game.units(UnitType.Warship).filter((unit) => {
+    const selected = this.game.units(...SELECTABLE_TYPES).filter((unit) => {
       if (!unit.isActive() || unit.owner() !== myPlayer) return false;
       const screen = this.transformHandler.worldToScreenCoordinates(
         new Cell(this.game.x(unit.tile()), this.game.y(unit.tile())),
@@ -278,7 +297,7 @@ export class WarshipSelectionController implements Controller {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer) return [];
     return this.game
-      .units(UnitType.Warship)
+      .units(UnitType.Warship, UnitType.Submarine)
       .filter((u) => u.isActive() && u.owner() === myPlayer);
   }
 

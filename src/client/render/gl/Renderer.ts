@@ -96,6 +96,7 @@ import { HeatManager } from "./utils/HeatManager";
 const SAM_RADIUS_GHOST_TYPES = new Set([
   "Missile Silo",
   "SAM Launcher",
+  "Radar",
   "City",
   "Atom Bomb",
   "Hydrogen Bomb",
@@ -104,6 +105,7 @@ const SAM_RADIUS_GHOST_TYPES = new Set([
 /** Subset for build-button hover — excludes City/Silo (SAM radii irrelevant). */
 const SAM_RADIUS_HIGHLIGHT_TYPES = new Set([
   "SAM Launcher",
+  "Radar",
   "Atom Bomb",
   "Hydrogen Bomb",
 ]);
@@ -439,6 +441,7 @@ export class GPURenderer {
       this.res.tileTex,
       this.settings,
     );
+    if (this.globe) this.defenseCoveragePass.setGlobe(this.globe.proj);
 
     // --- Heat manager (needs tileTex, heatTexA/B) ---
     this.heatManager = new HeatManager(
@@ -630,6 +633,7 @@ export class GPURenderer {
       this.unitPass.setFlights(this.flights);
       this.nukeTrajectoryPass.setGlobe(track);
       this.contrailPass = new ContrailPass(gl, this.flights);
+      this.trailPass.setHideNukeTrails(true);
     }
 
     // --- Scene capture target (for night composite) ---
@@ -1630,9 +1634,10 @@ export class GPURenderer {
     if (surface) this.selectionBoxPass.draw(cam, this.frameTick);
     if (surface) this.moveIndicatorPass.draw(cam, zoom);
     if (billboard) this.nukeTelegraphPass.draw(cam);
+    // Boat trails go onto the globe's faces with the rest of the surface.
     // Over a globe, nukes leave contrails in the air (ContrailPass) instead
     // of trails along their tiles, which bend where cube faces fold.
-    if (pe.trail && !this.globe) this.trailPass.draw(cam);
+    if (pe.trail && surface) this.trailPass.draw(cam);
     // Spiral vortexes sit above the plain trails, below the missiles that
     // trail them. Skipped in alt view — the strategic overlay stays effects-free.
     if (surface && !this.altView && !this.globe) {
@@ -1645,7 +1650,12 @@ export class GPURenderer {
 
     if (pe.fx && surface) {
       this.fxPass.tick();
-      this.fxPass.draw(cam, zoom);
+      // A globe's transport target rings go over the sphere (below), not
+      // onto the faces, where a face edge would cut them.
+      this.fxPass.draw(cam, zoom, !this.globe);
+    }
+    if (billboard && this.globe && settingsPe.fx) {
+      this.fxPass.drawAttackRings(cam, zoom);
     }
 
     // Grid shows on either trigger; names hide only under alt-view (space

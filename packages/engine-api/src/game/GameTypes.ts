@@ -194,7 +194,7 @@ export interface UnitInfo {
   upgradable?: boolean;
 }
 
-function unitTypeGroup<T extends readonly UnitType[]>(types: T) {
+export function unitTypeGroup<T extends readonly UnitType[]>(types: T) {
   return {
     types,
     has(type: UnitType): type is T[number] {
@@ -220,6 +220,17 @@ export enum UnitType {
   MIRVWarhead = "MIRV Warhead",
   Train = "Train",
   Factory = "Factory",
+  Radar = "Radar",
+  Hydrophone = "Hydrophone",
+  OilRig = "Oil Rig",
+  Submarine = "Submarine",
+  LaunchComplex = "Space Launch Complex",
+  Satellite = "Satellite",
+  RodFromGod = "Rod from God",
+  Airport = "Airport",
+  TradePlane = "Trade Plane",
+  Bomber = "Bomber",
+  Paratrooper = "Paratrooper Plane",
 }
 
 export enum TrainType {
@@ -240,15 +251,39 @@ export const BuildableAttacks = unitTypeGroup([
   UnitType.HydrogenBomb,
   UnitType.MIRV,
   UnitType.Warship,
+  UnitType.Submarine,
+  UnitType.Satellite,
+  UnitType.RodFromGod,
+  UnitType.Bomber,
+  UnitType.Paratrooper,
 ] as const);
 
 export const Structures = unitTypeGroup([
   UnitType.City,
   UnitType.DefensePost,
   UnitType.SAMLauncher,
+  UnitType.Radar,
   UnitType.MissileSilo,
   UnitType.Port,
   UnitType.Factory,
+  UnitType.Hydrophone,
+  UnitType.OilRig,
+  UnitType.LaunchComplex,
+  UnitType.Airport,
+] as const);
+
+/** Structures that stand on water, not on their owner's land. */
+export const SeaStructures = unitTypeGroup([
+  UnitType.Hydrophone,
+  UnitType.OilRig,
+] as const);
+
+/** Aircraft SAMs may shoot down (trade planes are left alone). */
+export const SamTargetAircraft = unitTypeGroup([
+  UnitType.Bomber,
+  UnitType.Paratrooper,
+  UnitType.Satellite,
+  UnitType.RodFromGod,
 ] as const);
 
 export const BuildMenus = unitTypeGroup([

@@ -151,6 +151,26 @@
       "Missile Silo": {
         "scale": 1.55,
         "iconFill": 0.85
+      },
+      "Radar": {
+        "scale": 1.1,
+        "iconFill": 0.85
+      },
+      "Hydrophone": {
+        "scale": 1.1,
+        "iconFill": 0.85
+      },
+      "Oil Rig": {
+        "scale": 1.1,
+        "iconFill": 0.85
+      },
+      "Space Launch Complex": {
+        "scale": 1.1,
+        "iconFill": 0.85
+      },
+      "Airport": {
+        "scale": 1.1,
+        "iconFill": 0.85
       }
     },
     "highlightOutlineWidth": 0.04,
@@ -387,6 +407,10 @@
       "radius": 18,
       "intensity": 1.2
     },
+    "Radar": {
+      "radius": 18,
+      "intensity": 1.2
+    },
     "Transport": {
       "radius": 6,
       "intensity": 2.7
@@ -418,6 +442,46 @@
     "Train": {
       "radius": 6,
       "intensity": 0.5
+    },
+    "Hydrophone": {
+      "radius": 18,
+      "intensity": 1.2
+    },
+    "Oil Rig": {
+      "radius": 18,
+      "intensity": 1.2
+    },
+    "Space Launch Complex": {
+      "radius": 18,
+      "intensity": 1.2
+    },
+    "Airport": {
+      "radius": 18,
+      "intensity": 1.2
+    },
+    "Submarine": {
+      "radius": 8,
+      "intensity": 1.0
+    },
+    "Satellite": {
+      "radius": 10,
+      "intensity": 1.0
+    },
+    "Rod from God": {
+      "radius": 8,
+      "intensity": 1.0
+    },
+    "Trade Plane": {
+      "radius": 6,
+      "intensity": 1.0
+    },
+    "Bomber": {
+      "radius": 8,
+      "intensity": 1.0
+    },
+    "Paratrooper Plane": {
+      "radius": 6,
+      "intensity": 1.0
     }
   }
 }

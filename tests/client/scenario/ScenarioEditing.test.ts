@@ -756,11 +756,19 @@ test("a terrain write over the batch limit goes in several batches", () => {
   expect(doc.terrain.every((b) => b === WATER)).toBe(true);
 });
 
-test("a defense post is the one structure without levels, as the document checks", async () => {
+// Sea structures can't be placed in the editor (they stand on unowned
+// water), so the document checks the other three.
+test("defense posts, radars, launch complexes and sea structures are the structures without levels", async () => {
   const { runner } = await engine(newScenarioDocument("Levels", W, H));
   expect(
     Structures.types.filter((t) => !runner.game.unitInfo(t).upgradable),
-  ).toEqual([UnitType.DefensePost]);
+  ).toEqual([
+    UnitType.DefensePost,
+    UnitType.Radar,
+    UnitType.Hydrophone,
+    UnitType.OilRig,
+    UnitType.LaunchComplex,
+  ]);
 });
 
 test("a port that loses its shore in one batch of a write goes, and undo keeps the ports the write kept", async () => {

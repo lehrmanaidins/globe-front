@@ -16,6 +16,7 @@ import {
   Cell,
   Difficulty,
   GameMapSize,
+  SeaStructures,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -141,9 +142,12 @@ const UNIT_NAMES: Record<UnitPick, string> = {
   [UnitType.City]: "unit_type.city",
   [UnitType.DefensePost]: "unit_type.defense_post",
   [UnitType.SAMLauncher]: "unit_type.sam_launcher",
+  [UnitType.Radar]: "unit_type.radar",
   [UnitType.MissileSilo]: "unit_type.missile_silo",
   [UnitType.Port]: "unit_type.port",
   [UnitType.Factory]: "unit_type.factory",
+  [UnitType.LaunchComplex]: "unit_type.launch_complex",
+  [UnitType.Airport]: "unit_type.airport",
   [UnitType.Warship]: "unit_type.warship",
 };
 
@@ -2336,7 +2340,10 @@ export class ScenarioEditor extends LitElement {
   /** The unit types the document's settings allow. */
   private unitTypes(doc: ScenarioDocument): UnitPick[] {
     const disabled = doc.config.disabledUnits ?? [];
-    const types: UnitPick[] = [...Structures.types, UnitType.Warship];
+    const types: UnitPick[] = [
+      ...Structures.types.filter((t) => !SeaStructures.has(t)),
+      UnitType.Warship,
+    ] as UnitPick[];
     return types.filter((t) => !disabled.includes(t));
   }
 
@@ -2357,7 +2364,11 @@ export class ScenarioEditor extends LitElement {
     const types = this.unitTypes(doc);
     const picked = this.placedType(doc);
     const warship = picked === UnitType.Warship;
-    const levels = !warship && picked !== UnitType.DefensePost;
+    const levels =
+      !warship &&
+      picked !== UnitType.DefensePost &&
+      picked !== UnitType.Radar &&
+      picked !== UnitType.LaunchComplex;
     const nation = this.selectedNation();
     return html`
       <label class="flex flex-col gap-1">

@@ -62,6 +62,10 @@ export function stubConfig(overrides: Partial<Config> = {}): Config {
     nukeMagnitudes: () => ({ inner: 0, outer: 0 }),
     nukeAllianceBreakThreshold: () => 0,
     userSettings: () => ({}),
+    radarDetectionRange: () => 150,
+    hydrophoneRange: () => 100,
+    satelliteConeRange: () => 70,
+    isReplay: () => false,
     ...overrides,
   } as unknown as Config;
   return cfg;

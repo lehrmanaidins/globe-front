@@ -50,11 +50,6 @@ import { UIState } from "../UIState";
 import { UserSettings } from "../UserSettings";
 import { GameView } from "../view";
 
-/** True for nuke types (AtomBomb, HydrogenBomb): ghost is preserved after placement so user can place multiple or keep selection (Enter/key confirm). */
-export function shouldPreserveGhostAfterBuild(unitType: UnitType): boolean {
-  return unitType === UnitType.AtomBomb || unitType === UnitType.HydrogenBomb;
-}
-
 function requiresMissileSilo(unitType: UnitType | null | undefined): boolean {
   return (
     unitType === UnitType.AtomBomb ||
@@ -238,11 +233,8 @@ function collectThreateningSams(
     if (!samThreatens(s, myPlayer, teammateIds, allyIds, betrayedIds)) {
       continue;
     }
-    sams.push({
-      x: game.x(s.tile()),
-      y: game.y(s.tile()),
-      r: game.config().samRange(s.level()),
-    });
+    const r = game.config().samRangeWithRadars(s.level(), s.radarLinks());
+    sams.push({ x: game.x(s.tile()), y: game.y(s.tile()), r });
   }
   return sams;
 }
@@ -479,7 +471,7 @@ export class BuildPreviewController implements Controller {
   /** The globe's track geometry, or null on a flat map. */
   private globeTrack(): GlobeTrack | null {
     if (this.track === undefined) {
-      const n = this.game.cubeFaceSize();
+      const n = this.game.cubeFaceSize?.() ?? 0;
       this.track = n > 0 ? new GlobeTrack(new CubeProjection(n)) : null;
     }
     return this.track;
@@ -889,12 +881,17 @@ export class BuildPreviewController implements Controller {
     this.view.updateNukeTrajectory(null);
   }
 
-  private resolveGhostRangeRadius(u: BuildableUnit): number {
+  private resolveGhostRangeRadius(u: BuildableUnit, at: TileRef): number {
     switch (u.type) {
       case UnitType.SAMLauncher: {
         const level = this.resolveGhostRangeLevel(u) ?? 1;
-        return this.game.config().samRange(level);
+        // Its range there, extended by my radars close enough to feed it.
+        return this.game
+          .config()
+          .samRangeWithRadars(level, this.radarsFeeding(at));
       }
+      case UnitType.Radar:
+        return this.game.config().radarLinkRange();
       case UnitType.AtomBomb:
       case UnitType.HydrogenBomb:
         return this.game.config().nukeMagnitudes(u.type).outer;
@@ -980,7 +977,10 @@ export class BuildPreviewController implements Controller {
       u.canUpgrade !== false
         ? (this.game.unit(u.canUpgrade)?.tile() ?? null)
         : null;
-    const rangeRadius = this.resolveGhostRangeRadius(u);
+    const rangeRadius = this.resolveGhostRangeRadius(
+      u,
+      upgradeTargetTile ?? placementTile,
+    );
     const { radiusTileX, radiusTileY } = this.resolveGhostRadiusCenter(
       placementTile,
       rangeRadius,
@@ -1229,7 +1229,8 @@ export class BuildPreviewController implements Controller {
           this.uiState.upgradeMultiplier || 1,
         ),
       );
-      this.removeGhostStructure();
+      // The pick stays armed until Escape, like a new build.
+      if (endsPlacement) this.removeGhostStructure();
     } else if (unit.canBuild !== false) {
       const unitType = unit.type;
 
@@ -1249,14 +1250,24 @@ export class BuildPreviewController implements Controller {
           targetTile,
           rocketDirectionUp,
           isNuke ? this.uiState.upgradeMultiplier || 1 : undefined,
+          unitType === UnitType.Paratrooper
+            ? this.paratrooperTroops()
+            : undefined,
         ),
       );
-      if (endsPlacement || !shouldPreserveGhostAfterBuild(unitType)) {
-        this.removeGhostStructure();
-      }
+      // Every pick stays armed for the next one until Escape (or a right
+      // click); a touch drag from the bar ends with its one placement.
+      if (endsPlacement) this.removeGhostStructure();
     } else {
       this.removeGhostStructure();
     }
+  }
+
+  /** Paratroopers take the attack ratio's share of my troops, as an attack does. */
+  private paratrooperTroops(): number | undefined {
+    const me = this.game.myPlayer();
+    if (me === null) return undefined;
+    return Math.floor(me.troops() * this.uiState.attackRatio);
   }
 
   private shouldBlockRecentAllyNuke(
@@ -1494,6 +1505,21 @@ export class BuildPreviewController implements Controller {
     this.clearGhostStructure();
     this.uiState.ghostStructure = null;
     if (hadGhost) this.eventBus.emit(new ToggleStructureEvent(null));
+  }
+
+  /** My finished radars close enough to feed a SAM at `tile`. */
+  private radarsFeeding(tile: TileRef): number {
+    const me = this.game.myPlayer();
+    if (me === null) return 0;
+    return this.game.nearbyUnits(
+      tile,
+      this.game.config().radarLinkRange(),
+      UnitType.Radar,
+      ({ unit }) =>
+        unit.owner().smallID() === me.smallID() &&
+        unit.isActive() &&
+        !unit.isUnderConstruction(),
+    ).length;
   }
 
   private resolveGhostRangeLevel(

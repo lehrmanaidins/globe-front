@@ -1,5 +1,9 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { GameType, UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  GameType,
+  SamTargetAircraft,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import { inSamDome } from "@openfront/engine-lib/game/FlightAltitude";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
@@ -315,6 +319,24 @@ class SAMTargetingSystem {
   }
 }
 
+/** Ticks between recounts of the radars feeding a SAM. */
+const RADAR_LINK_INTERVAL = 10;
+
+/** The SAM owner's finished radars within radarLinkRange of the SAM. */
+export function countRadarLinks(mg: Game, sam: Unit): number {
+  const owner = sam.owner();
+  return mg.nearbyUnits(
+    sam.tile(),
+    mg.config().radarLinkRange(),
+    UnitType.Radar,
+    ({ unit }) =>
+      isUnit(unit) &&
+      unit.owner() === owner &&
+      unit.isActive() &&
+      !unit.isUnderConstruction(),
+  ).length;
+}
+
 export class SAMLauncherExecution implements Execution {
   private mg: Game;
   private active: boolean = true;
@@ -374,6 +396,11 @@ export class SAMLauncherExecution implements Execution {
       this.player = this.sam.owner();
     }
 
+    // Radars near the SAM extend its reach; recount them now and then.
+    if (ticks % RADAR_LINK_INTERVAL === 0) {
+      this.sam.setRadarLinks(countRadarLinks(this.mg, this.sam));
+    }
+
     while (this.sam.missileTimerQueue().length > 0) {
       const frontTime = this.sam.missileTimerQueue()[0];
       const cooldown =
@@ -389,6 +416,11 @@ export class SAMLauncherExecution implements Execution {
     }
 
     this.pseudoRandom ??= new PseudoRandom(this.sam.id());
+
+    this.fireAtAircraft(ticks);
+    if (this.sam.isInCooldown()) {
+      return;
+    }
 
     // No nuke in flight anywhere: nothing to target, skip the grid query. Every SAM ran it every
     // tick (~7 % of a long headless game with 150 launchers). Exact: with no nukes the query is
@@ -420,6 +452,47 @@ export class SAMLauncherExecution implements Execution {
           target.unit,
           target.tile,
         ),
+      );
+    }
+  }
+
+  /**
+   * Bombers and paratroopers in range, and satellites or rods still
+   * climbing from their launch complex: one missile each, nearest first.
+   */
+  private fireAtAircraft(ticks: number): void {
+    const sam = this.sam!;
+    if (SamTargetAircraft.types.every((t) => this.mg.unitCount(t) === 0)) {
+      return;
+    }
+    const owner = sam.owner();
+    const range = this.mg.config().dynamicSamRange(sam, ticks);
+    // A climbing satellite or rod counts as under construction.
+    const targets = this.mg
+      .nearbyUnits(
+        sam.tile(),
+        range,
+        SamTargetAircraft.types,
+        ({ unit }) => {
+          if (!isUnit(unit)) return false;
+          return (
+            unit.owner() !== owner &&
+            !owner.isFriendly(unit.owner()) &&
+            unit.isTargetable() &&
+            !unit.targetedBySAM()
+          );
+        },
+        true,
+      )
+      .sort(
+        (a, b) => a.distSquared - b.distSquared || a.unit.id() - b.unit.id(),
+      );
+    for (const { unit } of targets) {
+      if (sam.isInCooldown()) break;
+      sam.launch();
+      unit.setTargetedBySAM(true);
+      this.mg.addExecution(
+        new SAMMissileExecution(sam.tile(), owner, sam, unit, unit.tile()),
       );
     }
   }

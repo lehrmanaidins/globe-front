@@ -1,12 +1,15 @@
 import {
-  BuildMenus,
   PlayerBuildableUnitType,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import { describe, expect, test, vi } from "vitest";
-import type { UnitDisplay } from "../../src/client/hud/layers/UnitDisplay";
+import {
+  BUILD_CATEGORIES,
+  categoryOfUnit,
+} from "../../src/client/BuildCategories";
 import "../../src/client/hud/layers/UnitDisplay";
+import type { UnitDisplay } from "../../src/client/hud/layers/UnitDisplay";
 import {
   ConfirmGhostStructureEvent,
   FORWARDED_TOUCH_CLICK,
@@ -21,6 +24,8 @@ function makeDisplay(
   disabledUnits: UnitType[] = [],
   tutorial = false,
   hasMissileSilo = false,
+  /** The category whose list is open: Land (city, factory) unless given. */
+  open: number | null = 0,
 ) {
   const player = {
     gold: () => 1000n,
@@ -37,6 +42,9 @@ function makeDisplay(
       }
       display.uiState.ghostStructure = unitType;
     }),
+    setBuildCategory: vi.fn((slot: number | null) => {
+      display.uiState.buildCategory = slot;
+    }),
   };
   display.game = {
     myPlayer: () => player,
@@ -48,12 +56,52 @@ function makeDisplay(
   } as any;
   display.eventBus = eventBus;
   display.inputHandler = inputHandler as any;
-  display.uiState = { ghostStructure, upgradeMultiplier: 1 } as any;
+  display.uiState = {
+    ghostStructure,
+    upgradeMultiplier: 1,
+    buildCategory: open,
+  } as any;
   if (tutorial) display.classList.add("hidden");
   display.init();
   document.body.appendChild(display);
   display.requestUpdate();
   return { display, inputHandler, eventBus };
+}
+
+/**
+ * Lets the bar render twice: its open list is placed from the category tile,
+ * so it appears in the render after the tiles.
+ */
+async function settle(display: UnitDisplay) {
+  await display.updateComplete;
+  await display.updateComplete;
+  await display.updateComplete;
+}
+
+const UNIT_OF_KEY: Record<string, UnitType> = {
+  city: UnitType.City,
+  factory: UnitType.Factory,
+  port: UnitType.Port,
+  defense_post: UnitType.DefensePost,
+  missile_silo: UnitType.MissileSilo,
+  sam_launcher: UnitType.SAMLauncher,
+  warship: UnitType.Warship,
+  atom_bomb: UnitType.AtomBomb,
+  hydrogen_bomb: UnitType.HydrogenBomb,
+  mirv: UnitType.MIRV,
+};
+
+/** Opens a unit's category and returns its row in the list. */
+async function openItem(display: UnitDisplay, key: string) {
+  display.uiState.buildCategory = categoryOfUnit(UNIT_OF_KEY[key]);
+  display.requestUpdate();
+  await settle(display);
+  return unitItem(display, key);
+}
+
+/** A unit's row in the open category's list. */
+function unitItem(display: UnitDisplay, key: string): HTMLElement {
+  return display.querySelector<HTMLElement>(`[data-unit="${key}"]`)!;
 }
 
 /**
@@ -109,7 +157,7 @@ describe("mobile UnitDisplay layout", () => {
   test("is a row, and a vertically scrolling column below lg in portrait", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
 
       const scroller = display.querySelector(".unit-display-scroll");
       const grid = scroller?.querySelector<HTMLElement>(".unit-display-grid");
@@ -127,32 +175,25 @@ describe("mobile UnitDisplay layout", () => {
       expect(grid?.classList.contains("lg:auto-cols-max")).toBe(true);
       expect(grid?.classList.contains("side-bar:grid-flow-row")).toBe(true);
       expect(grid?.classList.contains("side-bar:grid-cols-1")).toBe(true);
-      expect(grid?.children).toHaveLength(10);
+      // One tile per category.
+      expect(grid?.children).toHaveLength(BUILD_CATEGORIES.length);
     } finally {
       display.remove();
     }
   });
 
-  test("shows only the enabled build buttons", async () => {
-    const { display } = makeDisplay(null, [UnitType.City]);
+  test("a disabled unit leaves its list, and a category with none left has no tile", async () => {
+    const { display } = makeDisplay(null, [UnitType.City, UnitType.Port]);
     try {
-      await display.updateComplete;
+      await settle(display);
 
       const grid = display.querySelector<HTMLElement>(".unit-display-grid");
-      expect(grid?.children).toHaveLength(BuildMenus.types.length - 1);
-    } finally {
-      display.remove();
-    }
-  });
-
-  test("tutorial shows only enabled atom button after silo is captured", async () => {
-    const { display } = makeDisplay(null, [], true, true);
-    try {
-      await display.updateComplete;
-
-      const grid = display.querySelector<HTMLElement>(".unit-display-grid");
-      expect(display.classList.contains("hidden")).toBe(false);
-      expect(grid?.children).toHaveLength(1);
+      expect(grid?.children).toHaveLength(BUILD_CATEGORIES.length - 1);
+      expect(
+        display.querySelector('[data-category="coast_installations"]'),
+      ).toBeNull();
+      expect(display.querySelector('[data-unit="city"]')).toBeNull();
+      expect(display.querySelector('[data-unit="factory"]')).not.toBeNull();
     } finally {
       display.remove();
     }
@@ -161,7 +202,7 @@ describe("mobile UnitDisplay layout", () => {
   test("the build bar opts into radial-menu click-through", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
 
       const root = display.querySelector(".unit-display-root");
       expect(root?.hasAttribute("data-radial-click-through")).toBe(true);
@@ -173,7 +214,7 @@ describe("mobile UnitDisplay layout", () => {
   test("button hover backgrounds are limited to fine pointers", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
       const cityButton = display.querySelector(".unit-display-grid > * > div");
       const classes = [...(cityButton?.classList ?? [])];
 
@@ -189,7 +230,7 @@ describe("mobile UnitDisplay layout", () => {
   test("shows the hotkeys when a keyboard is present", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
 
       const hotkeys = display.querySelectorAll(".unit-display-hotkey");
       expect(hotkeys.length).toBeGreaterThan(0);
@@ -202,7 +243,7 @@ describe("mobile UnitDisplay layout", () => {
     await withCoarsePointer(async () => {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
+        await settle(display);
 
         expect(display.querySelectorAll(".unit-display-hotkey")).toHaveLength(
           0,
@@ -218,9 +259,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display, inputHandler } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -234,7 +274,7 @@ describe("mobile UnitDisplay layout", () => {
         dispatchTouch(cityItem, "touchstart", 42);
 
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
 
         // The details are visible, even though the device has no mouse.
         const tooltip = display.querySelector(".unit-display-tooltip");
@@ -271,9 +311,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display, inputHandler } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -321,9 +360,8 @@ describe("mobile UnitDisplay layout", () => {
         eventBus.on(TouchGhostPlacementSelectEvent, (event) =>
           selected.push(event),
         );
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         const button = cityItem.querySelector("div > div") as HTMLElement;
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
@@ -365,32 +403,34 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const highlights: ToggleStructureEvent[] = [];
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
-      await display.updateComplete;
-      const item = display.querySelectorAll(".unit-display-grid > *")[5];
-      const button = item.querySelector("div > div") as HTMLElement;
+      await settle(display);
+      // A pick closes the list, so each tap opens it again first.
+      const tap = async () =>
+        (await openItem(display, "sam_launcher"))
+          .querySelector("div > div")!
+          .dispatchEvent(
+            new PointerEvent("click", {
+              bubbles: true,
+              pointerId: 1,
+              pointerType: "touch",
+            }),
+          );
 
-      const tap = () =>
-        button.dispatchEvent(
-          new PointerEvent("click", {
-            bubbles: true,
-            pointerId: 1,
-            pointerType: "touch",
-          }),
-        );
-
-      tap();
+      await tap();
       expect(highlights[highlights.length - 1]?.structureTypes).toEqual([
         UnitType.SAMLauncher,
+        UnitType.Radar,
       ]);
-      await display.updateComplete;
+      await settle(display);
 
-      tap();
+      await tap();
       expect(highlights[highlights.length - 1]?.structureTypes).toBeNull();
-      await display.updateComplete;
+      await settle(display);
 
-      tap();
+      await tap();
       expect(highlights[highlights.length - 1]?.structureTypes).toEqual([
         UnitType.SAMLauncher,
+        UnitType.Radar,
       ]);
     } finally {
       display.remove();
@@ -402,10 +442,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const highlights: ToggleStructureEvent[] = [];
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
-      await display.updateComplete;
-      const button = display.querySelectorAll(
-        ".unit-display-grid > * > div > div",
-      )[0] as HTMLElement;
+      await settle(display);
+      const button = unitItem(display, "city").firstElementChild as HTMLElement;
 
       button.dispatchEvent(
         new PointerEvent("click", {
@@ -446,10 +484,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const highlights: ToggleStructureEvent[] = [];
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
-      await display.updateComplete;
-      const button = display.querySelector(
-        ".unit-display-grid [role=button]",
-      ) as HTMLElement;
+      await settle(display);
+      const button = unitItem(display, "city").firstElementChild as HTMLElement;
 
       button.dispatchEvent(
         new PointerEvent("pointerenter", {
@@ -479,10 +515,8 @@ describe("mobile UnitDisplay layout", () => {
       eventBus.on(TouchGhostPlacementSelectEvent, (event) =>
         selected.push(event),
       );
-      await display.updateComplete;
-      const button = display.querySelector(
-        ".unit-display-grid > * > div > div",
-      ) as HTMLElement;
+      await settle(display);
+      const button = unitItem(display, "city").firstElementChild as HTMLElement;
       const click = new MouseEvent("click", { bubbles: true });
       Object.defineProperty(click, FORWARDED_TOUCH_CLICK, { value: true });
       button.dispatchEvent(click);
@@ -502,9 +536,8 @@ describe("mobile UnitDisplay layout", () => {
         selected.push(event),
       );
       eventBus.on(ToggleStructureEvent, (event) => highlights.push(event));
-      await display.updateComplete;
-      const item = display.querySelector(".unit-display-grid > *")
-        ?.firstElementChild as HTMLElement;
+      await settle(display);
+      const item = unitItem(display, "city").firstElementChild as HTMLElement;
 
       item.dispatchEvent(
         new PointerEvent("pointerdown", {
@@ -540,9 +573,8 @@ describe("mobile UnitDisplay layout", () => {
       eventBus.on(TouchGhostPlacementSelectEvent, (event) =>
         selected.push(event),
       );
-      await display.updateComplete;
-      const item = display.querySelector(".unit-display-grid > *")
-        ?.firstElementChild as HTMLElement;
+      await settle(display);
+      const item = unitItem(display, "city").firstElementChild as HTMLElement;
 
       dispatchTouch(item, "touchstart", 43);
       dispatchTouch(item, "touchend", 43);
@@ -560,9 +592,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display, inputHandler } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -612,9 +643,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -626,7 +656,7 @@ describe("mobile UnitDisplay layout", () => {
           }),
         );
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).not.toBeNull();
 
         cityItem.dispatchEvent(
@@ -639,7 +669,7 @@ describe("mobile UnitDisplay layout", () => {
             bubbles: true,
           }),
         );
-        await display.updateComplete;
+        await settle(display);
 
         expect(display.querySelector(".unit-display-tooltip")).toBeNull();
       } finally {
@@ -655,9 +685,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
 
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
@@ -669,7 +698,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchstart", 42);
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).not.toBeNull();
 
         cityItem.dispatchEvent(
@@ -681,11 +710,11 @@ describe("mobile UnitDisplay layout", () => {
           }),
         );
         vi.advanceTimersByTime(1300);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).not.toBeNull();
 
         dispatchTouch(cityItem, "touchend", 42);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).toBeNull();
       } finally {
         display.remove();
@@ -700,9 +729,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -713,7 +741,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchstart", 42);
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).not.toBeNull();
 
         cityItem.dispatchEvent(
@@ -726,7 +754,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchcancel", 42);
         vi.advanceTimersByTime(1300);
-        await display.updateComplete;
+        await settle(display);
 
         expect(display.querySelector(".unit-display-tooltip")).toBeNull();
       } finally {
@@ -742,9 +770,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
             button: 0,
@@ -755,7 +782,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchstart", 42);
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
 
         document.body.dispatchEvent(
           new PointerEvent("pointercancel", {
@@ -772,11 +799,11 @@ describe("mobile UnitDisplay layout", () => {
           }),
         );
         vi.advanceTimersByTime(1300);
-        await display.updateComplete;
+        await settle(display);
 
         expect(display.querySelector(".unit-display-tooltip")).not.toBeNull();
         dispatchTouch(cityItem, "touchend", 42);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).toBeNull();
       } finally {
         display.remove();
@@ -791,9 +818,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
 
         dispatchTouch(document.body, "touchstart", 7);
         cityItem.dispatchEvent(
@@ -806,7 +832,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchstart", 42);
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
         expect(display.querySelector(".unit-display-tooltip")).not.toBeNull();
 
         cityItem.dispatchEvent(
@@ -818,7 +844,7 @@ describe("mobile UnitDisplay layout", () => {
           }),
         );
         vi.advanceTimersByTime(1300);
-        await display.updateComplete;
+        await settle(display);
 
         expect(display.querySelector(".unit-display-tooltip")).toBeNull();
         dispatchTouch(document.body, "touchend", 7);
@@ -835,9 +861,8 @@ describe("mobile UnitDisplay layout", () => {
     try {
       const { display, inputHandler } = makeDisplay();
       try {
-        await display.updateComplete;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        await settle(display);
+        const cityItem = unitItem(display, "city");
         const button = cityItem.querySelector("div > div") as HTMLElement;
         cityItem.dispatchEvent(
           new PointerEvent("pointerdown", {
@@ -849,7 +874,7 @@ describe("mobile UnitDisplay layout", () => {
         );
         dispatchTouch(cityItem, "touchstart", 42);
         vi.advanceTimersByTime(500);
-        await display.updateComplete;
+        await settle(display);
 
         cityItem.dispatchEvent(
           new PointerEvent("pointercancel", {
@@ -890,9 +915,8 @@ describe("mobile UnitDisplay layout", () => {
       (display as any).playerBuildables = [
         { type: UnitType.City, cost: 1001n },
       ];
-      await display.updateComplete;
-      const cityItem = display.querySelector(".unit-display-grid")
-        ?.firstElementChild as HTMLElement;
+      await settle(display);
+      const cityItem = unitItem(display, "city");
       const button = cityItem.querySelector("div > div") as HTMLElement;
       button.dispatchEvent(
         new PointerEvent("pointerenter", {
@@ -930,6 +954,7 @@ describe("mobile UnitDisplay layout", () => {
       expect(emitted[0]?.structureTypes).toEqual([UnitType.City]);
       expect(emitted[emitted.length - 1]?.structureTypes).toEqual([
         UnitType.SAMLauncher,
+        UnitType.Radar,
       ]);
     } finally {
       display.remove();
@@ -939,10 +964,10 @@ describe("mobile UnitDisplay layout", () => {
   test("the warship shift hint needs a keyboard", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
-      const warshipItem = display.querySelectorAll(".unit-display-grid > *")[6];
+      await settle(display);
+      const warshipItem = await openItem(display, "warship");
       warshipItem.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
+      await settle(display);
 
       const tooltip = display.querySelector(".unit-display-tooltip");
       expect(tooltip?.textContent).toContain("warship_shift_hint");
@@ -955,12 +980,10 @@ describe("mobile UnitDisplay layout", () => {
     await withCoarsePointer(async () => {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
-        const warshipItem = display.querySelectorAll(
-          ".unit-display-grid > *",
-        )[6];
+        await settle(display);
+        const warshipItem = await openItem(display, "warship");
         warshipItem.dispatchEvent(new MouseEvent("mouseenter"));
-        await display.updateComplete;
+        await settle(display);
 
         const tooltip = display.querySelector(".unit-display-tooltip");
         expect(tooltip).not.toBeNull();
@@ -971,81 +994,14 @@ describe("mobile UnitDisplay layout", () => {
     });
   });
 
-  test("the tooltip is kept inside the bar", async () => {
-    const { display } = makeDisplay();
-    try {
-      await display.updateComplete;
-      const root = display.querySelector(".unit-display-root") as HTMLElement;
-      const cityItem = display.querySelector(".unit-display-grid")
-        ?.firstElementChild as HTMLElement;
-      root.getBoundingClientRect = () =>
-        ({ left: 0, right: 300, top: 0, width: 300 }) as DOMRect;
-      cityItem.getBoundingClientRect = () =>
-        ({ left: 10, top: 140, width: 20 }) as DOMRect;
-      cityItem.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
-
-      const tooltip = display.querySelector(
-        ".unit-display-tooltip",
-      ) as HTMLElement;
-      // The tooltip hangs off the left edge, so it is pushed back inside. The
-      // style carries the half width that the transform pulls back.
-      tooltip.getBoundingClientRect = () =>
-        ({ left: -80, right: 120, top: 0, width: 200 }) as DOMRect;
-      display.requestUpdate();
-      await display.updateComplete;
-
-      expect(parseFloat(tooltip.style.left)).toBe(108);
-      expect(
-        tooltip.classList.contains(
-          "max-w-[min(100%_-_1rem,100vw/var(--hud-zoom,1)_-_1rem)]",
-        ),
-      ).toBe(true);
-    } finally {
-      display.remove();
-    }
-  });
-
-  test("the tooltip is kept on the screen when the bar is wider than it", async () => {
-    const { display } = makeDisplay();
-    try {
-      await display.updateComplete;
-      const root = display.querySelector(".unit-display-root") as HTMLElement;
-      const cityItem = display.querySelector(".unit-display-grid")
-        ?.firstElementChild as HTMLElement;
-      // A bar that does not fit the screen, eg. the minimum width of its
-      // buttons, makes the bar wider than the viewport.
-      root.getBoundingClientRect = () =>
-        ({ left: 0, right: 600, top: 0, width: 600 }) as DOMRect;
-      cityItem.getBoundingClientRect = () =>
-        ({ left: 10, top: 140, width: 20 }) as DOMRect;
-      cityItem.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
-
-      const tooltip = display.querySelector(
-        ".unit-display-tooltip",
-      ) as HTMLElement;
-      tooltip.getBoundingClientRect = () =>
-        ({ left: -90, right: 310, top: 0, width: 400 }) as DOMRect;
-      display.requestUpdate();
-      await display.updateComplete;
-
-      // The tooltip starts at the item, but it is pushed back on the screen.
-      expect(parseFloat(tooltip.style.left)).toBe(208);
-    } finally {
-      display.remove();
-    }
-  });
-
   test("desktop hover tooltips render outside the horizontal scroller", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
       const scroller = display.querySelector(".unit-display-scroll");
-      const cityItem = display.querySelector(".unit-display-grid")
-        ?.firstElementChild as HTMLElement | null;
+      const cityItem = unitItem(display, "city");
       cityItem?.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
+      await settle(display);
 
       const tooltip = display.querySelector(".unit-display-tooltip");
       expect(tooltip).not.toBeNull();
@@ -1058,25 +1014,57 @@ describe("mobile UnitDisplay layout", () => {
     }
   });
 
-  test("the tooltip is placed from the item's rectangle", async () => {
+  test("a list row's details sit to its right, centred on it", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
       const root = display.querySelector(".unit-display-root") as HTMLElement;
-      const cityItem = display.querySelector(".unit-display-grid")
-        ?.firstElementChild as HTMLElement | null;
+      const cityItem = unitItem(display, "city");
       root.getBoundingClientRect = () => ({ left: 10, top: 100 }) as DOMRect;
-      cityItem!.getBoundingClientRect = () =>
-        ({ left: 60, top: 140, width: 40 }) as DOMRect;
-      cityItem!.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
+      cityItem.getBoundingClientRect = () =>
+        ({ left: 60, right: 260, top: 140, width: 200, height: 32 }) as DOMRect;
+      cityItem.dispatchEvent(new MouseEvent("mouseenter"));
+      await settle(display);
 
       const tooltip = display.querySelector(
         ".unit-display-tooltip",
       ) as HTMLElement;
-      // Centred on the item, a little above it, relative to the bar.
+      // Beside the row, so it covers none of the others.
+      expect(tooltip.style.left).toBe("256px");
+      expect(tooltip.style.top).toBe("56px");
+      expect(tooltip.classList.contains("-translate-y-1/2")).toBe(true);
+    } finally {
+      display.remove();
+    }
+  });
+
+  test("a category tile's name shows above it, until its list is open", async () => {
+    const { display } = makeDisplay(null, [], false, false, null);
+    try {
+      await settle(display);
+      const root = display.querySelector(".unit-display-root") as HTMLElement;
+      const tile = display.querySelector<HTMLElement>(
+        '[data-category="ships"]',
+      )!;
+      root.getBoundingClientRect = () => ({ left: 10, top: 100 }) as DOMRect;
+      tile.getBoundingClientRect = () =>
+        ({ left: 60, top: 140, width: 40 }) as DOMRect;
+      tile.dispatchEvent(new MouseEvent("mouseenter"));
+      await settle(display);
+
+      const tooltip = display.querySelector<HTMLElement>(
+        ".unit-display-category-tooltip",
+      )!;
+      expect(tooltip.textContent?.trim()).toBe("build_menu.category.ships");
       expect(tooltip.style.left).toBe("70px");
       expect(tooltip.style.top).toBe("36px");
+
+      display.uiState.buildCategory = 3;
+      display.requestUpdate();
+      await settle(display);
+      expect(
+        display.querySelector(".unit-display-category-tooltip"),
+      ).toBeNull();
     } finally {
       display.remove();
     }
@@ -1085,7 +1073,7 @@ describe("mobile UnitDisplay layout", () => {
   test("fades the end of the row that still hides actions", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
       const root = display.querySelector(".unit-display-root") as HTMLElement;
       const scroller = display.querySelector(
         ".unit-display-scroll",
@@ -1104,7 +1092,7 @@ describe("mobile UnitDisplay layout", () => {
       });
 
       scroller.dispatchEvent(new Event("scroll"));
-      await display.updateComplete;
+      await settle(display);
 
       expect(root.classList.contains("unit-display-more-end")).toBe(true);
       expect(root.classList.contains("unit-display-more-start")).toBe(false);
@@ -1114,7 +1102,7 @@ describe("mobile UnitDisplay layout", () => {
         configurable: true,
       });
       scroller.dispatchEvent(new Event("scroll"));
-      await display.updateComplete;
+      await settle(display);
 
       expect(root.classList.contains("unit-display-more-end")).toBe(false);
       expect(root.classList.contains("unit-display-more-start")).toBe(true);
@@ -1126,7 +1114,7 @@ describe("mobile UnitDisplay layout", () => {
   test("does not fade an edge when every action fits", async () => {
     const { display } = makeDisplay();
     try {
-      await display.updateComplete;
+      await settle(display);
       const root = display.querySelector(".unit-display-root") as HTMLElement;
       const scroller = display.querySelector(
         ".unit-display-scroll",
@@ -1141,7 +1129,7 @@ describe("mobile UnitDisplay layout", () => {
       });
 
       scroller.dispatchEvent(new Event("scroll"));
-      await display.updateComplete;
+      await settle(display);
 
       expect(root.classList.contains("unit-display-more-end")).toBe(false);
       expect(root.classList.contains("unit-display-more-start")).toBe(false);
@@ -1153,11 +1141,10 @@ describe("mobile UnitDisplay layout", () => {
   test("tapping the selected item requests cancellation", async () => {
     const { display, inputHandler } = makeDisplay(UnitType.City);
     try {
-      await display.updateComplete;
-      const cityItem = display.querySelector(".grid")?.children[0] as
+      await settle(display);
+      const cityButton = unitItem(display, "city").children[0] as
         | HTMLElement
         | undefined;
-      const cityButton = cityItem?.children[0] as HTMLElement | undefined;
 
       expect(cityButton).toBeDefined();
       cityButton!.click();
@@ -1186,15 +1173,14 @@ describe("dragging a build button onto the map", () => {
 
   async function setup(gold = 1000n) {
     const made = makeDisplay();
-    await made.display.updateComplete;
+    await settle(made.display);
     // jsdom has no layout: the bar is a column on the right edge.
     const root = made.display.querySelector(
       ".unit-display-root",
     ) as HTMLElement;
     root.getBoundingClientRect = () =>
       ({ left: 340, right: 390, top: 200, bottom: 540 }) as DOMRect;
-    const cityItem = made.display.querySelector(".unit-display-grid")
-      ?.firstElementChild as HTMLElement;
+    const cityItem = unitItem(made.display, "city");
     const moves: TouchGhostPlacementMoveEvent[] = [];
     const confirms: ConfirmGhostStructureEvent[] = [];
     made.eventBus.on(TouchGhostPlacementMoveEvent, (e) => moves.push(e));
@@ -1332,16 +1318,15 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
     await withSideBar(async () => {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
+        await settle(display);
         const root = display.querySelector(".unit-display-root") as HTMLElement;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        const cityItem = unitItem(display, "city");
         root.getBoundingClientRect = () =>
           ({ left: 340, top: 200, width: 50, height: 340 }) as DOMRect;
         cityItem.getBoundingClientRect = () =>
           ({ left: 343, top: 240, width: 44, height: 32 }) as DOMRect;
         cityItem.dispatchEvent(new MouseEvent("mouseenter"));
-        await display.updateComplete;
+        await settle(display);
 
         const tooltip = display.querySelector(
           ".unit-display-tooltip",
@@ -1362,16 +1347,15 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
     await withSideBar(async () => {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
+        await settle(display);
         const root = display.querySelector(".unit-display-root") as HTMLElement;
-        const cityItem = display.querySelector(".unit-display-grid")
-          ?.firstElementChild as HTMLElement;
+        const cityItem = unitItem(display, "city");
         root.getBoundingClientRect = () =>
           ({ left: 340, top: 10, width: 50, height: 340 }) as DOMRect;
         cityItem.getBoundingClientRect = () =>
           ({ left: 343, top: 12, width: 44, height: 32 }) as DOMRect;
         cityItem.dispatchEvent(new MouseEvent("mouseenter"));
-        await display.updateComplete;
+        await settle(display);
 
         const tooltip = display.querySelector(
           ".unit-display-tooltip",
@@ -1380,7 +1364,7 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
         tooltip.getBoundingClientRect = () =>
           ({ left: 200, top: -32, width: 130, height: 120 }) as DOMRect;
         display.requestUpdate();
-        await display.updateComplete;
+        await settle(display);
 
         // Pushed down to the 8px margin: top 8, so its centre is at y 68,
         // which is 58 in the bar's coordinates.
@@ -1395,7 +1379,7 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
     await withSideBar(async () => {
       const { display } = makeDisplay();
       try {
-        await display.updateComplete;
+        await settle(display);
         const root = display.querySelector(".unit-display-root") as HTMLElement;
         const scroller = display.querySelector(
           ".unit-display-scroll",
@@ -1410,13 +1394,13 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
         set("clientWidth", 50);
 
         scroller.dispatchEvent(new Event("scroll"));
-        await display.updateComplete;
+        await settle(display);
         expect(root.classList.contains("unit-display-more-end")).toBe(true);
         expect(root.classList.contains("unit-display-more-start")).toBe(false);
 
         set("scrollTop", 60);
         scroller.dispatchEvent(new Event("scroll"));
-        await display.updateComplete;
+        await settle(display);
         expect(root.classList.contains("unit-display-more-end")).toBe(false);
         expect(root.classList.contains("unit-display-more-start")).toBe(true);
       } finally {
@@ -1428,21 +1412,31 @@ describe("UnitDisplay as a side column below lg in portrait", () => {
 
 describe("UnitDisplay tiles", () => {
   test("each tile is named after its unit, with its count, and says whether it is armed", async () => {
-    const { display } = makeDisplay(UnitType.Port);
+    const { display } = makeDisplay(UnitType.Port, [], false, false, null);
     try {
-      await display.updateComplete;
+      await settle(display);
 
       const tiles = display.querySelectorAll('[role="button"]');
-      expect(tiles).toHaveLength(BuildMenus.types.length);
+      expect(tiles).toHaveLength(BUILD_CATEGORIES.length);
       // The label replaces the tile's own text, so it carries the count.
-      expect(tiles[0].getAttribute("aria-label")).toBe("unit_type.city, 0");
+      expect(tiles[0].getAttribute("aria-label")).toBe(
+        "build_menu.category.land_installations, 0",
+      );
+      // The armed port's category is pressed.
       const pressed = [...tiles].filter(
         (tile) => tile.getAttribute("aria-pressed") === "true",
       );
       expect(pressed).toHaveLength(1);
-      expect(pressed[0].closest("[data-unit]")?.getAttribute("data-unit")).toBe(
-        "port",
+      expect(
+        pressed[0].closest("[data-category]")?.getAttribute("data-category"),
+      ).toBe("coast_installations");
+
+      // Its list names each unit, with its count, and presses the armed one.
+      const port = (await openItem(display, "port")).querySelector(
+        '[role="menuitem"]',
       );
+      expect(port?.getAttribute("aria-label")).toBe("unit_type.port, 0");
+      expect(port?.getAttribute("aria-pressed")).toBe("true");
     } finally {
       display.remove();
     }
@@ -1455,13 +1449,13 @@ describe("UnitDisplay tiles", () => {
         { type: UnitType.City, cost: 1001n },
       ];
       display.requestUpdate();
-      await display.updateComplete;
+      await settle(display);
 
       const city = display.querySelector<HTMLElement>(
-        '[data-unit="city"] > [role="button"]',
+        '[data-unit="city"] > [role="menuitem"]',
       );
       const factory = display.querySelector(
-        '[data-unit="factory"] > [role="button"]',
+        '[data-unit="factory"] > [role="menuitem"]',
       );
       expect(city?.getAttribute("aria-disabled")).toBe("true");
       expect(factory?.getAttribute("aria-disabled")).toBe("false");
@@ -1480,11 +1474,11 @@ describe("UnitDisplay tiles", () => {
         { type: UnitType.City, cost: 1000n },
       ];
       display.requestUpdate();
-      await display.updateComplete;
+      await settle(display);
       display
         .querySelector('[data-unit="city"]')
         ?.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
+      await settle(display);
 
       expect(
         display.querySelector(".unit-display-tooltip")?.textContent,
@@ -1500,17 +1494,13 @@ describe("UnitDisplay tiles", () => {
       // With a port and a silo, so no tile shows a lock in place of its count.
       (display.game.myPlayer() as any).units = () => [{}];
       display.requestUpdate();
-      await display.updateComplete;
+      await settle(display);
 
-      expect(
-        display.querySelector('[data-unit="city"] [data-unit-count]'),
-      ).not.toBeNull();
-      expect(
-        display.querySelector('[data-unit="warship"] [data-unit-count]'),
-      ).not.toBeNull();
-      expect(
-        display.querySelector('[data-unit="atom_bomb"] [data-unit-count]'),
-      ).toBeNull();
+      const count = async (unit: string) =>
+        (await openItem(display, unit)).querySelector("[data-unit-count]");
+      expect(await count("city")).not.toBeNull();
+      expect(await count("warship")).not.toBeNull();
+      expect(await count("atom_bomb")).toBeNull();
     } finally {
       display.remove();
     }
@@ -1519,12 +1509,13 @@ describe("UnitDisplay tiles", () => {
   test("the grid holds only the tiles, and each tile comes first in its item", async () => {
     const { display } = makeDisplay(null, [UnitType.Factory]);
     try {
-      await display.updateComplete;
+      await settle(display);
 
       const items = [
         ...(display.querySelector(".unit-display-grid")?.children ?? []),
       ];
-      expect(items).toHaveLength(BuildMenus.types.length - 1);
+      // One per category: Land keeps its tile with the city left in it.
+      expect(items).toHaveLength(BUILD_CATEGORIES.length);
       for (const item of items) {
         expect(item.firstElementChild?.getAttribute("role")).toBe("button");
       }
@@ -1551,10 +1542,11 @@ describe("why a unit cannot be built", () => {
     return player;
   }
 
-  const tile = (display: UnitDisplay, unit: string) =>
-    display.querySelector<HTMLElement>(
-      `[data-unit="${unit}"] > [role="button"]`,
-    );
+  /** A unit's row button, with its category's list opened. */
+  const tile = async (display: UnitDisplay, unit: string) =>
+    (await openItem(display, unit))?.querySelector<HTMLElement>(
+      '[role="menuitem"]',
+    ) ?? null;
 
   test("canBuild is true exactly when the unit is ready, and answers as before", () => {
     const { display } = makeDisplay(null, [UnitType.Factory]);
@@ -1583,20 +1575,30 @@ describe("why a unit cannot be built", () => {
     const { display } = makeDisplay();
     try {
       own(display, 999n);
-      await display.updateComplete;
-      expect(tile(display, "city")?.dataset.buildState).toBe("poor");
-      expect(tile(display, "atom_bomb")?.dataset.buildState).toBe("locked");
-      expect(tile(display, "warship")?.dataset.buildState).toBe("locked");
+      await settle(display);
+      expect((await tile(display, "city"))?.dataset.buildState).toBe("poor");
+      expect((await tile(display, "atom_bomb"))?.dataset.buildState).toBe(
+        "locked",
+      );
+      expect((await tile(display, "warship"))?.dataset.buildState).toBe(
+        "locked",
+      );
 
       own(display, 1000n);
-      await display.updateComplete;
-      expect(tile(display, "city")?.dataset.buildState).toBe("ready");
-      expect(tile(display, "atom_bomb")?.dataset.buildState).toBe("locked");
+      await settle(display);
+      expect((await tile(display, "city"))?.dataset.buildState).toBe("ready");
+      expect((await tile(display, "atom_bomb"))?.dataset.buildState).toBe(
+        "locked",
+      );
 
       own(display, 1000n, [UnitType.MissileSilo, UnitType.Port]);
-      await display.updateComplete;
-      expect(tile(display, "atom_bomb")?.dataset.buildState).toBe("ready");
-      expect(tile(display, "warship")?.dataset.buildState).toBe("ready");
+      await settle(display);
+      expect((await tile(display, "atom_bomb"))?.dataset.buildState).toBe(
+        "ready",
+      );
+      expect((await tile(display, "warship"))?.dataset.buildState).toBe(
+        "ready",
+      );
     } finally {
       display.remove();
     }
@@ -1606,19 +1608,19 @@ describe("why a unit cannot be built", () => {
     const { display } = makeDisplay();
     try {
       own(display, 999n);
-      await display.updateComplete;
+      await settle(display);
 
-      const city = tile(display, "city");
+      const city = await tile(display, "city");
       expect(city?.getAttribute("aria-disabled")).toBe("true");
       expect(city?.getAttribute("aria-label")).toBe(
         "unit_type.city, 0, build_menu.not_enough_money",
       );
-      const bomb = tile(display, "atom_bomb");
+      const bomb = await tile(display, "atom_bomb");
       expect(bomb?.getAttribute("aria-disabled")).toBe("true");
       expect(bomb?.getAttribute("aria-label")).toBe(
         "unit_type.atom_bomb, build_menu.requires",
       );
-      const post = tile(display, "defense_post");
+      const post = await tile(display, "defense_post");
       expect(post?.getAttribute("aria-disabled")).toBe("false");
       expect(post?.getAttribute("aria-label")).toBe(
         "unit_type.defense_post, 0",
@@ -1632,20 +1634,22 @@ describe("why a unit cannot be built", () => {
     const { display } = makeDisplay();
     try {
       own(display, 999n);
-      await display.updateComplete;
+      await settle(display);
 
-      const warship = display.querySelector('[data-unit="warship"]');
+      let warship = await openItem(display, "warship");
       expect(warship?.querySelector("[data-unit-lock]")).not.toBeNull();
       expect(warship?.querySelector("[data-unit-count]")).toBeNull();
       expect(
-        display.querySelector('[data-unit="atom_bomb"] [data-unit-lock]'),
+        (await openItem(display, "atom_bomb")).querySelector(
+          "[data-unit-lock]",
+        ),
       ).not.toBeNull();
-      const city = display.querySelector('[data-unit="city"]');
+      const city = await openItem(display, "city");
       expect(city?.querySelector("[data-unit-lock]")).toBeNull();
       expect(city?.querySelector("[data-unit-count]")).not.toBeNull();
 
       own(display, 1000n, [UnitType.Port]);
-      await display.updateComplete;
+      warship = await openItem(display, "warship");
       expect(warship?.querySelector("[data-unit-lock]")).toBeNull();
       expect(warship?.querySelector("[data-unit-count]")).not.toBeNull();
     } finally {
@@ -1657,12 +1661,12 @@ describe("why a unit cannot be built", () => {
     const { display } = makeDisplay();
     try {
       own(display, 999n);
-      await display.updateComplete;
+      await settle(display);
       const details = async (unit: string) => {
-        display
-          .querySelector(`[data-unit="${unit}"]`)
-          ?.dispatchEvent(new MouseEvent("mouseenter"));
-        await display.updateComplete;
+        (await openItem(display, unit))?.dispatchEvent(
+          new MouseEvent("mouseenter"),
+        );
+        await settle(display);
         return display.querySelector(".unit-display-tooltip")?.textContent;
       };
 
@@ -1684,11 +1688,13 @@ describe("why a unit cannot be built", () => {
     const { display } = makeDisplay(null, [UnitType.AtomBomb]);
     try {
       own(display, 1000n, [UnitType.MissileSilo]);
-      await display.updateComplete;
+      await settle(display);
 
-      expect(display.querySelector('[data-unit="atom_bomb"]')).toBeNull();
+      expect(await openItem(display, "atom_bomb")).toBeNull();
       expect((display as any).canBuild(UnitType.AtomBomb)).toBe(false);
-      expect(tile(display, "hydrogen_bomb")?.dataset.buildState).toBe("ready");
+      expect((await tile(display, "hydrogen_bomb"))?.dataset.buildState).toBe(
+        "ready",
+      );
     } finally {
       display.remove();
     }
@@ -1698,9 +1704,9 @@ describe("why a unit cannot be built", () => {
     const { display, inputHandler } = makeDisplay(UnitType.City);
     try {
       own(display, 999n);
-      await display.updateComplete;
+      await settle(display);
 
-      const city = tile(display, "city");
+      const city = await tile(display, "city");
       expect(city?.dataset.buildState).toBe("poor");
       expect(city?.getAttribute("aria-pressed")).toBe("true");
       // Still enabled: a click on it puts it down.
@@ -1720,19 +1726,20 @@ describe("why a unit cannot be built", () => {
     const { display } = makeDisplay();
     try {
       const player = own(display, 999n);
-      await display.updateComplete;
+      await settle(display);
       // With the details open too, which say why for the hovered unit.
-      display
-        .querySelector('[data-unit="atom_bomb"]')
-        ?.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
+      (await openItem(display, "atom_bomb")).dispatchEvent(
+        new MouseEvent("mouseenter"),
+      );
+      await settle(display);
       player.gold.mockClear();
       player.units.mockClear();
 
       display.requestUpdate();
-      await display.updateComplete;
+      await settle(display);
       expect(player.gold).toHaveBeenCalledTimes(1);
-      expect(player.units).toHaveBeenCalledTimes(2);
+      // Once per prerequisite: silo, port, launch complex, airport.
+      expect(player.units).toHaveBeenCalledTimes(4);
     } finally {
       display.remove();
     }
@@ -1747,7 +1754,7 @@ describe("what a build tile holds", () => {
   ) {
     (display as any).keybinds = keybinds;
     display.requestUpdate();
-    await display.updateComplete;
+    await settle(display);
   }
 
   /** My gold and buildings (none), and what the city costs. */
@@ -1757,16 +1764,21 @@ describe("what a build tile holds", () => {
     player.units = () => [];
     (display as any).playerBuildables = [
       { type: UnitType.City, cost: 1000n },
-      { type: UnitType.Factory, cost: 500n },
+      { type: UnitType.Factory, cost: 1500n },
       { type: UnitType.Warship, cost: 500n },
       { type: UnitType.AtomBomb, cost: 750n },
     ];
     display.requestUpdate();
-    await display.updateComplete;
+    await settle(display);
   }
 
-  const part = (display: UnitDisplay, unit: string, selector: string) =>
-    display.querySelector<HTMLElement>(`[data-unit="${unit}"] ${selector}`);
+  // Tiles are categories now: land (city, factory), coast (port), ships
+  // (warship, locked without a port), offensive weapons (bombs, locked
+  // without a silo, no count), defensive weapon systems.
+  const part = (display: UnitDisplay, category: string, selector: string) =>
+    display.querySelector<HTMLElement>(
+      `[data-category="${category}"] ${selector}`,
+    );
   const key = (display: UnitDisplay, unit: string) =>
     part(display, unit, ".unit-display-hotkey");
   const icon = (display: UnitDisplay, unit: string) =>
@@ -1774,20 +1786,26 @@ describe("what a build tile holds", () => {
   const classes = (el: Element | null) => [...(el?.classList ?? [])];
 
   test("a bound key is drawn as a keycap with its short label", async () => {
-    const { display } = makeDisplay();
+    const { display } = makeDisplay(null, [], false, false, null);
     try {
       await bind(display, {
-        buildCity: { value: "Shift+Digit1", key: "!" },
-        buildFactory: { value: "Backspace", key: "Backspace" },
-        buildPort: { value: "KeyE", key: "e" },
+        buildCategory1: { value: "Shift+Digit1", key: "!" },
+        buildCategory2: { value: "Backspace", key: "Backspace" },
+        buildCategory3: { value: "KeyE", key: "e" },
       });
 
-      expect(key(display, "city")?.textContent?.trim()).toBe("⇧1");
-      expect(key(display, "factory")?.textContent?.trim()).toBe("⌫");
-      expect(key(display, "port")?.textContent?.trim()).toBe("E");
+      expect(key(display, "land_installations")?.textContent?.trim()).toBe(
+        "⇧1",
+      );
+      expect(key(display, "coast_installations")?.textContent?.trim()).toBe(
+        "⌫",
+      );
+      expect(key(display, "sea_installations")?.textContent?.trim()).toBe("E");
       // The others keep their default digits.
-      expect(key(display, "defense_post")?.textContent?.trim()).toBe("4");
-      expect(classes(key(display, "city"))).toEqual(
+      expect(
+        key(display, "defensive_weapon_systems")?.textContent?.trim(),
+      ).toBe("6");
+      expect(classes(key(display, "land_installations"))).toEqual(
         expect.arrayContaining(["bg-white/10", "rounded-[3px]", "truncate"]),
       );
     } finally {
@@ -1796,34 +1814,35 @@ describe("what a build tile holds", () => {
   });
 
   test("a tile whose action has no key has no keycap", async () => {
-    const { display } = makeDisplay();
+    const { display } = makeDisplay(null, [], false, false, null);
     try {
-      await bind(display, { buildCity: { value: "Null", key: "" } });
+      await bind(display, { buildCategory1: { value: "Null", key: "" } });
 
-      expect(key(display, "city")).toBeNull();
-      expect(icon(display, "city")).not.toBeNull();
-      expect(part(display, "city", "[data-unit-count]")).not.toBeNull();
-      expect(key(display, "factory")).not.toBeNull();
+      expect(key(display, "land_installations")).toBeNull();
+      expect(icon(display, "land_installations")).not.toBeNull();
+      expect(
+        part(display, "land_installations", "[data-unit-count]"),
+      ).not.toBeNull();
+      expect(key(display, "coast_installations")).not.toBeNull();
     } finally {
       display.remove();
     }
   });
 
-  test("the tooltip names the key in full", async () => {
+  test("a list row shows the number that picks it, and its details name it", async () => {
     const { display } = makeDisplay();
     try {
-      await bind(display, {
-        buildCity: { value: "Backspace", key: "Backspace" },
-      });
-      display
-        .querySelector('[data-unit="city"]')
-        ?.dispatchEvent(new MouseEvent("mouseenter"));
-      await display.updateComplete;
+      await settle(display);
+      const factory = unitItem(display, "factory");
+      expect(
+        factory.querySelector(".unit-display-hotkey")?.textContent?.trim(),
+      ).toBe("2");
+      factory.dispatchEvent(new MouseEvent("mouseenter"));
+      await settle(display);
 
-      expect(key(display, "city")?.textContent?.trim()).toBe("⌫");
       expect(
         display.querySelector(".unit-display-tooltip")?.textContent,
-      ).toContain("[BACKSPACE]");
+      ).toContain("[2]");
     } finally {
       display.remove();
     }
@@ -1832,31 +1851,42 @@ describe("what a build tile holds", () => {
   test("a unit I cannot pick dims its icon and count, never its key", async () => {
     // The city is armed and too dear, the factory is ready, the warship and
     // the atom bomb are locked (no port, no silo).
-    const { display } = makeDisplay(UnitType.City);
+    const { display } = makeDisplay(UnitType.City, [], false, false, null);
     try {
       await own(display, 999n);
 
+      // Land: nothing in it affordable. A tile is as ready as its readiest unit.
       expect(
-        display.querySelector<HTMLElement>(
-          '[data-unit="city"] > [role="button"]',
-        )?.dataset.buildState,
+        part(display, "land_installations", '[role="button"]')?.dataset
+          .buildState,
       ).toBe("poor");
-      expect(classes(icon(display, "city"))).toContain("opacity-50");
-      expect(classes(part(display, "city", "[data-unit-count]"))).toContain(
+      expect(classes(icon(display, "land_installations"))).toContain(
         "opacity-50",
       );
-      expect(classes(icon(display, "warship"))).toContain("opacity-30");
-      expect(classes(icon(display, "atom_bomb"))).toContain("opacity-30");
-      expect(classes(icon(display, "factory")).join(" ")).not.toMatch(
-        /opacity-/,
+      expect(
+        classes(part(display, "land_installations", "[data-unit-count]")),
+      ).toContain("opacity-50");
+      expect(classes(icon(display, "ships"))).toContain("opacity-30");
+      expect(classes(icon(display, "offensive_weapons"))).toContain(
+        "opacity-30",
       );
-      for (const unit of ["city", "factory", "warship", "atom_bomb"]) {
-        expect(classes(key(display, unit)).join(" ")).not.toMatch(/opacity-/);
-        expect(classes(key(display, unit))).toContain("text-white/60");
+      expect(
+        classes(icon(display, "defensive_weapon_systems")).join(" "),
+      ).not.toMatch(/opacity-/);
+      for (const category of [
+        "land_installations",
+        "defensive_weapon_systems",
+        "ships",
+        "offensive_weapons",
+      ]) {
+        expect(classes(key(display, category)).join(" ")).not.toMatch(
+          /opacity-/,
+        );
+        expect(classes(key(display, category))).toContain("text-white/60");
       }
       // Nor the lock, which says why.
       expect(
-        classes(part(display, "warship", "[data-unit-lock]")).join(" "),
+        classes(part(display, "ships", "[data-unit-lock]")).join(" "),
       ).not.toMatch(/opacity-/);
     } finally {
       display.remove();
@@ -1864,21 +1894,23 @@ describe("what a build tile holds", () => {
   });
 
   test("in a row the key sits over the count, or over the lock, beside the icon", async () => {
-    const { display } = makeDisplay();
+    const { display } = makeDisplay(null, [], false, false, null);
     try {
       await own(display, 1000n);
 
-      expect(classes(icon(display, "city"))).toEqual(
+      expect(classes(icon(display, "land_installations"))).toEqual(
         expect.arrayContaining(["col-start-1", "row-span-2"]),
       );
-      expect(classes(key(display, "city"))).toEqual(
+      expect(classes(key(display, "land_installations"))).toEqual(
         expect.arrayContaining(["col-start-2", "row-start-1"]),
       );
-      expect(classes(part(display, "city", "[data-unit-count]"))).toEqual(
+      expect(
+        classes(part(display, "land_installations", "[data-unit-count]")),
+      ).toEqual(
         expect.arrayContaining(["col-start-2", "row-start-2", "lg:block"]),
       );
-      expect(part(display, "warship", "[data-unit-count]")).toBeNull();
-      expect(classes(part(display, "warship", "[data-unit-lock]"))).toEqual(
+      expect(part(display, "ships", "[data-unit-count]")).toBeNull();
+      expect(classes(part(display, "ships", "[data-unit-lock]"))).toEqual(
         expect.arrayContaining(["col-start-2", "row-start-2"]),
       );
     } finally {
@@ -1887,33 +1919,41 @@ describe("what a build tile holds", () => {
   });
 
   test("in the column the key is above the icon and the lock below it", async () => {
-    const { display } = makeDisplay();
+    const { display } = makeDisplay(null, [], false, false, null);
     try {
       await own(display, 1000n);
 
-      const grid = icon(display, "city")?.parentElement ?? null;
+      const grid = icon(display, "land_installations")?.parentElement ?? null;
       expect(classes(grid)).toEqual(
         expect.arrayContaining([
           "side-bar:grid-rows-[1fr_auto_1fr]",
           "side-bar:[container-type:size]",
         ]),
       );
-      expect(classes(key(display, "city"))).toContain("side-bar:row-[1]");
-      expect(classes(icon(display, "city"))).toContain("side-bar:row-[2]");
-      expect(classes(part(display, "warship", "[data-unit-lock]"))).toContain(
+      expect(classes(key(display, "land_installations"))).toContain(
+        "side-bar:row-[1]",
+      );
+      expect(classes(icon(display, "land_installations"))).toContain(
+        "side-bar:row-[2]",
+      );
+      expect(classes(part(display, "ships", "[data-unit-lock]"))).toContain(
         "side-bar:row-[3]",
       );
       // A column tile under 48px has no room for all three: a locked one
       // drops its key, the others keep theirs.
       const dropsKey = "side-bar:[@container(height<46px)]:hidden";
-      expect(classes(key(display, "warship"))).toContain(dropsKey);
-      expect(classes(key(display, "city"))).not.toContain(dropsKey);
+      expect(classes(key(display, "ships"))).toContain(dropsKey);
+      expect(classes(key(display, "land_installations"))).not.toContain(
+        dropsKey,
+      );
       // In a 48px tile the three fit with the icon 2px smaller.
       const crowded = "side-bar:[@container(height>=46px)]:[zoom:0.9]";
-      expect(classes(icon(display, "warship"))).toContain(crowded);
-      expect(classes(icon(display, "city"))).not.toContain(crowded);
-      await bind(display, { buildWarship: { value: "Null", key: "" } });
-      expect(classes(icon(display, "warship"))).not.toContain(crowded);
+      expect(classes(icon(display, "ships"))).toContain(crowded);
+      expect(classes(icon(display, "land_installations"))).not.toContain(
+        crowded,
+      );
+      await bind(display, { buildCategory4: { value: "Null", key: "" } });
+      expect(classes(icon(display, "ships"))).not.toContain(crowded);
     } finally {
       display.remove();
     }
@@ -1921,27 +1961,29 @@ describe("what a build tile holds", () => {
 
   test("without a keyboard the column has no keys and draws the icon at 24px", async () => {
     await withCoarsePointer(async () => {
-      const { display } = makeDisplay();
+      const { display } = makeDisplay(null, [], false, false, null);
       try {
         await own(display, 1000n);
 
-        const tile = (unit: string) =>
-          display.querySelector(`[data-unit="${unit}"] > [role="button"]`);
-        for (const unit of ["city", "warship"]) {
+        const tile = (category: string) =>
+          part(display, category, '[role="button"]');
+        for (const unit of ["land_installations", "ships"]) {
           expect(key(display, unit)).toBeNull();
           expect(classes(tile(unit))).toContain("side-bar:min-w-7.5");
         }
-        expect(classes(icon(display, "city"))).toContain("side-bar:[zoom:1.2]");
+        expect(classes(icon(display, "land_installations"))).toContain(
+          "side-bar:[zoom:1.2]",
+        );
         // Over a lock the 24px icon needs a 40.5px tile; a shorter one draws
         // it at 19px.
-        expect(classes(icon(display, "warship"))).toEqual(
+        expect(classes(icon(display, "ships"))).toEqual(
           expect.arrayContaining([
             "side-bar:[@container(height>=38.5px)]:[zoom:1.2]",
             "side-bar:[@container(height<38.5px)]:[zoom:0.95]",
           ]),
         );
         // The sizes made for a key over the icon don't apply.
-        expect(classes(icon(display, "city"))).not.toContain(
+        expect(classes(icon(display, "land_installations"))).not.toContain(
           "side-bar:[@container(height<36.5px)]:[zoom:0.85]",
         );
       } finally {
@@ -1953,34 +1995,34 @@ describe("what a build tile holds", () => {
   // Nothing beside the icon: one column, so the icon stays in the middle.
   test("a tile with nothing beside its icon has one column", async () => {
     await withCoarsePointer(async () => {
-      const { display } = makeDisplay();
+      const { display } = makeDisplay(null, [], false, false, null);
       try {
         await own(display, 1000n);
         const player = display.game.myPlayer() as any;
         player.units = (type?: UnitType) =>
           type === UnitType.MissileSilo ? [{}] : [];
         display.requestUpdate();
-        await display.updateComplete;
+        await settle(display);
 
         const content = (unit: string) =>
           classes(part(display, unit, '[role="button"] > div'));
         // A bomb has no count at any width.
-        expect(content("atom_bomb")).toContain("grid-cols-1");
-        expect(content("atom_bomb")).not.toContain(
+        expect(content("offensive_weapons")).toContain("grid-cols-1");
+        expect(content("offensive_weapons")).not.toContain(
           "grid-cols-[auto_minmax(0.75rem,auto)]",
         );
         // A city's count shows from lg, so it keeps the second column there.
-        expect(content("city")).toEqual(
+        expect(content("land_installations")).toEqual(
           expect.arrayContaining([
             "grid-cols-[auto_minmax(0.75rem,auto)]",
             "max-lg:grid-cols-1",
           ]),
         );
         // A locked tile keeps the column for its lock.
-        expect(content("warship")).toContain(
+        expect(content("ships")).toContain(
           "grid-cols-[auto_minmax(0.75rem,auto)]",
         );
-        expect(content("warship")).not.toContain("max-lg:grid-cols-1");
+        expect(content("ships")).not.toContain("max-lg:grid-cols-1");
       } finally {
         display.remove();
       }
@@ -1991,27 +2033,27 @@ describe("what a build tile holds", () => {
   // work, so the column shows them as it does with a mouse.
   test("shows the keys in the column once a touch screen's keyboard is detected", async () => {
     await withCoarsePointer(async () => {
-      const { display } = makeDisplay();
+      const { display } = makeDisplay(null, [], false, false, null);
       try {
         await own(display, 1000n);
-        expect(key(display, "city")).toBeNull();
+        expect(key(display, "land_installations")).toBeNull();
 
         (window as unknown as { __hasKeyboard?: boolean }).__hasKeyboard = true;
         window.dispatchEvent(new Event(KEYBOARD_DETECTED_EVENT));
-        await display.updateComplete;
+        await settle(display);
 
-        expect(key(display, "city")?.textContent).toBe("1");
+        expect(key(display, "land_installations")?.textContent).toBe("1");
         expect(
-          classes(key(display, "city")).filter((c) => c.endsWith(":hidden")),
+          classes(key(display, "land_installations")).filter((c) =>
+            c.endsWith(":hidden"),
+          ),
         ).toEqual([]);
-        const tile = display.querySelector(
-          '[data-unit="city"] > [role="button"]',
-        );
+        const tile = part(display, "land_installations", '[role="button"]');
         expect(classes(tile)).not.toContain("side-bar:min-w-7.5");
-        expect(classes(icon(display, "city"))).toContain(
+        expect(classes(icon(display, "land_installations"))).toContain(
           "side-bar:[@container(height<36.5px)]:[zoom:0.85]",
         );
-        expect(classes(icon(display, "city"))).not.toContain(
+        expect(classes(icon(display, "land_installations"))).not.toContain(
           "side-bar:[zoom:1.2]",
         );
       } finally {

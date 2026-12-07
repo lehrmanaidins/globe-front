@@ -36,7 +36,17 @@ const hydrogenBombIcon = assetUrl("images/MushroomCloudIconWhite.svg");
 const atomBombIcon = assetUrl("images/NukeIconWhite.svg");
 const portIcon = assetUrl("images/PortIcon.svg");
 const samlauncherIcon = assetUrl("images/SamLauncherIconWhite.svg");
+const radarIcon = assetUrl("images/RadarIconWhite.svg");
 const shieldIcon = assetUrl("images/ShieldIconWhite.svg");
+const hydrophoneIcon = assetUrl("images/HydrophoneIconWhite.svg");
+const oilRigIcon = assetUrl("images/OilRigIconWhite.svg");
+const submarineIcon = assetUrl("images/SubmarineIconWhite.svg");
+const launchComplexIcon = assetUrl("images/LaunchComplexIconWhite.svg");
+const satelliteIcon = assetUrl("images/SatelliteIconWhite.svg");
+const rodIcon = assetUrl("images/RodFromGodIconWhite.svg");
+const airportIcon = assetUrl("images/AirportIconWhite.svg");
+const bomberIcon = assetUrl("images/BomberIconWhite.svg");
+const paratrooperIcon = assetUrl("images/ParatrooperIconWhite.svg");
 
 export interface BuildItemDisplay {
   unitType: PlayerBuildableUnitType;
@@ -98,6 +108,13 @@ const buildTable: BuildItemDisplay[][] = [
       countable: true,
     },
     {
+      unitType: UnitType.Radar,
+      icon: radarIcon,
+      description: "build_menu.desc.radar",
+      key: "unit_type.radar",
+      countable: true,
+    },
+    {
       unitType: UnitType.DefensePost,
       icon: shieldIcon,
       description: "build_menu.desc.defense_post",
@@ -117,6 +134,69 @@ const buildTable: BuildItemDisplay[][] = [
       description: "build_menu.desc.factory",
       key: "unit_type.factory",
       countable: true,
+    },
+    {
+      unitType: UnitType.Submarine,
+      icon: submarineIcon,
+      description: "build_menu.desc.submarine",
+      key: "unit_type.submarine",
+      countable: true,
+    },
+    {
+      unitType: UnitType.Hydrophone,
+      icon: hydrophoneIcon,
+      description: "build_menu.desc.hydrophone",
+      key: "unit_type.hydrophone",
+      countable: true,
+    },
+    {
+      unitType: UnitType.OilRig,
+      icon: oilRigIcon,
+      description: "build_menu.desc.oil_rig",
+      key: "unit_type.oil_rig",
+      countable: true,
+    },
+    {
+      unitType: UnitType.LaunchComplex,
+      icon: launchComplexIcon,
+      description: "build_menu.desc.launch_complex",
+      key: "unit_type.launch_complex",
+      countable: true,
+    },
+    {
+      unitType: UnitType.Satellite,
+      icon: satelliteIcon,
+      description: "build_menu.desc.satellite",
+      key: "unit_type.satellite",
+      countable: true,
+    },
+    {
+      unitType: UnitType.RodFromGod,
+      icon: rodIcon,
+      description: "build_menu.desc.rod_from_god",
+      key: "unit_type.rod_from_god",
+      countable: false,
+    },
+    {
+      unitType: UnitType.Airport,
+      icon: airportIcon,
+      description: "build_menu.desc.airport",
+      key: "unit_type.airport",
+      countable: true,
+    },
+    {
+      unitType: UnitType.Bomber,
+      icon: bomberIcon,
+      description: "build_menu.desc.bomber",
+      key: "unit_type.bomber",
+      countable: false,
+    },
+    {
+      unitType: UnitType.Paratrooper,
+      icon: paratrooperIcon,
+      description: "build_menu.desc.paratrooper",
+      key: "unit_type.paratrooper",
+      countable: false,
     },
   ],
 ];

@@ -19,7 +19,7 @@ import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
 import { GROUND_GRID_VERTS, groundGrid } from "../utils/GlobeUniforms";
 import { createProgram } from "../utils/GlUtils";
-import { samRange } from "../utils/NukeTrajectory";
+import { samRadarFactor, samRange } from "../utils/NukeTrajectory";
 
 import domeFragSrc from "../shaders/sam-radius/sam-dome.frag.glsl?raw";
 import domeVertSrc from "../shaders/sam-radius/sam-dome.vert.glsl?raw";
@@ -454,6 +454,7 @@ export class SAMRadiusPass {
   ): void {
     const startTick = u.samUpgradeStartTick;
     const duration = u.samUpgradeDuration ?? 0;
+    const radar = samRadarFactor(u.radarLinks);
     const activeGroup = baseGroup * 2;
     const previewGroup = baseGroup * 2 + 1;
 
@@ -464,8 +465,8 @@ export class SAMRadiusPass {
     ) {
       const elapsed = continuousTick - startTick;
       const progress = Math.max(0, Math.min(1, elapsed / duration));
-      const targetRadius = samRange(u.samUpgradeTargetLevel ?? 0);
-      const startRange = u.samUpgradeStartRange ?? 0;
+      const targetRadius = samRange(u.samUpgradeTargetLevel ?? 0) * radar;
+      const startRange = (u.samUpgradeStartRange ?? 0) * radar;
       const currentRadius = startRange + (targetRadius - startRange) * progress;
 
       // Layer 0: Active operating radius
@@ -497,7 +498,7 @@ export class SAMRadiusPass {
       circles.push({
         x,
         y,
-        radius: samRange(u.level),
+        radius: samRange(u.level) * radar,
         r: color[0],
         g: color[1],
         b: color[2],
@@ -510,7 +511,7 @@ export class SAMRadiusPass {
         circles.push({
           x,
           y,
-          radius: samRange(u.level),
+          radius: samRange(u.level) * radar,
           r: color[0],
           g: color[1],
           b: color[2],

@@ -149,6 +149,8 @@ function createMockSAMStructures(
       samUpgradeStartRange: isUpgrading ? 70 + (level - 1) * 16 : null,
       samUpgradeTargetLevel: isUpgrading ? level + 1 : null,
       samUpgradeDuration: isUpgrading ? 45 : null,
+      radarLinks: 0,
+      revealed: false,
     };
 
     structures.set(state.id, state);

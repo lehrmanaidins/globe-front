@@ -63,6 +63,31 @@ export class NationStructurePlacement {
 
   /** The best SAM spot among tiles we own within `radius` of one of `anchors`. */
   samTileNear(anchors: TileRef[], radius: number): TileRef | null {
+    const tiles = this.ownTilesNear(anchors, radius);
+    if (tiles.length === 0) return null;
+    return this.bestTile(
+      UnitType.SAMLauncher,
+      tiles,
+      this.samLauncherValue(false),
+    );
+  }
+
+  /** A tile of ours within `radius` of one of `anchors` that takes a radar. */
+  radarTileNear(anchors: TileRef[], radius: number): TileRef | null {
+    const tiles = this.ownTilesNear(anchors, radius);
+    if (tiles.length === 0) return null;
+    // Anywhere close enough feeds the SAM; prefer tiles farther from the
+    // border, where the radar is harder to take.
+    const game = this.game;
+    return this.bestTile(
+      UnitType.Radar,
+      tiles,
+      (t) => 1 + (game.isBorder(t) ? 0 : 1),
+    );
+  }
+
+  /** Up to 25 random tiles of ours within `radius` of one of `anchors`. */
+  private ownTilesNear(anchors: TileRef[], radius: number): TileRef[] {
     const game = this.game;
     const r = Math.floor(radius);
     const tiles: TileRef[] = [];
@@ -84,12 +109,7 @@ export class NationStructurePlacement {
         tiles.push(t);
       }
     }
-    if (tiles.length === 0) return null;
-    return this.bestTile(
-      UnitType.SAMLauncher,
-      tiles,
-      this.samLauncherValue(false),
-    );
+    return tiles;
   }
 
   private bestTile(

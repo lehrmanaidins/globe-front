@@ -21,6 +21,12 @@ export const UT_SAM_MISSILE = "SAMMissile" as const;
 export const UT_SHELL = "Shell" as const;
 export const UT_MIRV_WARHEAD = "MIRV Warhead" as const;
 export const UT_TRAIN = "Train" as const;
+export const UT_SUBMARINE = "Submarine" as const;
+export const UT_SATELLITE = "Satellite" as const;
+export const UT_ROD_FROM_GOD = "Rod from God" as const;
+export const UT_TRADE_PLANE = "Trade Plane" as const;
+export const UT_BOMBER = "Bomber" as const;
+export const UT_PARATROOPER = "Paratrooper Plane" as const;
 
 // Structures
 export const UT_CITY = "City" as const;
@@ -29,6 +35,11 @@ export const UT_FACTORY = "Factory" as const;
 export const UT_DEFENSE_POST = "Defense Post" as const;
 export const UT_SAM_LAUNCHER = "SAM Launcher" as const;
 export const UT_MISSILE_SILO = "Missile Silo" as const;
+export const UT_RADAR = "Radar" as const;
+export const UT_HYDROPHONE = "Hydrophone" as const;
+export const UT_OIL_RIG = "Oil Rig" as const;
+export const UT_LAUNCH_COMPLEX = "Space Launch Complex" as const;
+export const UT_AIRPORT = "Airport" as const;
 
 // ---------------------------------------------------------------------------
 // Derived sets
@@ -41,6 +52,11 @@ export const STRUCTURE_TYPES: ReadonlySet<string> = new Set([
   UT_DEFENSE_POST,
   UT_SAM_LAUNCHER,
   UT_MISSILE_SILO,
+  UT_RADAR,
+  UT_HYDROPHONE,
+  UT_OIL_RIG,
+  UT_LAUNCH_COMPLEX,
+  UT_AIRPORT,
 ]);
 
 export const NUKE_TYPES: ReadonlySet<string> = new Set([
@@ -99,4 +115,5 @@ export const ALL_UNIT_TYPES = [
   UT_SAM_LAUNCHER,
   UT_MISSILE_SILO,
   UT_TRAIN,
+  UT_RADAR,
 ] as const;

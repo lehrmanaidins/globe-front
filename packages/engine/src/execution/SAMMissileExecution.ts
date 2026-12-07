@@ -1,5 +1,9 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
-import { MessageType, UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  MessageType,
+  SamTargetAircraft,
+  UnitType,
+} from "@openfront/engine-api/game/GameTypes";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import {
   zNum,
@@ -27,6 +31,10 @@ const INTERCEPTED_UNIT_TRANSLATION_KEYS: Partial<Record<UnitType, string>> = {
   [UnitType.AtomBomb]: "unit_type.atom_bomb",
   [UnitType.HydrogenBomb]: "unit_type.hydrogen_bomb",
   [UnitType.MIRVWarhead]: "unit_type.mirv",
+  [UnitType.Bomber]: "unit_type.bomber",
+  [UnitType.Paratrooper]: "unit_type.paratrooper",
+  [UnitType.Satellite]: "unit_type.satellite",
+  [UnitType.RodFromGod]: "unit_type.rod_from_god",
 };
 
 export class SAMMissileExecution implements Execution {
@@ -65,11 +73,14 @@ export class SAMMissileExecution implements Execution {
       UnitType.HydrogenBomb,
       UnitType.MIRVWarhead,
     ];
+    const aircraft = SamTargetAircraft.has(this.target.type());
     if (
       !this.target.isActive() ||
       !this.ownerUnit.isActive() ||
       this.target.owner() === this.SAMMissile.owner() ||
-      !nukesWhitelist.includes(this.target.type())
+      !(nukesWhitelist.includes(this.target.type()) || aircraft) ||
+      // A satellite or rod that reached orbit is out of reach.
+      (aircraft && !this.target.isTargetable())
     ) {
       // Clear the flag so other SAMs can re-target this nuke
       if (this.target.isActive()) {
@@ -79,6 +90,8 @@ export class SAMMissileExecution implements Execution {
       this.active = false;
       return;
     }
+    // Aircraft don't fly a known trajectory: chase where the target is now.
+    if (aircraft) this.targetTile = this.target.tile();
     for (let i = 0; i < this.speed; i++) {
       const result = this.pathFinder.next(
         this.SAMMissile.tile(),
@@ -100,10 +113,12 @@ export class SAMMissileExecution implements Execution {
         this.target.delete(true, this._owner);
         this.SAMMissile.delete(false);
 
-        // Record stats
-        this.mg
-          .stats()
-          .bombIntercept(this._owner, this.target.type() as NukeType, 1);
+        // Record stats (interceptions of nukes only)
+        if (!aircraft) {
+          this.mg
+            .stats()
+            .bombIntercept(this._owner, this.target.type() as NukeType, 1);
+        }
         return;
       } else if (result.status === PathStatus.NEXT) {
         this.SAMMissile.move(result.node);

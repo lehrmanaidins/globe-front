@@ -252,7 +252,10 @@ export function isTrajectoryInterceptableBySam(
       if (excludedSamIds?.has(sam.unit.id())) {
         continue;
       }
-      const rangeSquared = game.config().samRange(sam.unit.level()) ** 2;
+      const rangeSquared =
+        game
+          .config()
+          .samRangeWithRadars(sam.unit.level(), sam.unit.radarLinks()) ** 2;
       if (sam.distSquared <= rangeSquared) {
         return true;
       }
@@ -292,7 +295,9 @@ function globeTrajectoryInterceptable(
       const owner = sam.unit.owner();
       if (owner === player || player.isFriendly(owner)) continue;
       if (excludedSamIds?.has(sam.unit.id())) continue;
-      const range = game.config().samRange(sam.unit.level());
+      const range = game
+        .config()
+        .samRangeWithRadars(sam.unit.level(), sam.unit.radarLinks());
       if (inSamDome(sam.distSquared, alt, range)) return true;
     }
   }
@@ -550,7 +555,9 @@ export function findEnemySamsCoveringTile(
     if (owner === player || player.isFriendly(owner)) {
       continue;
     }
-    const range = game.config().samRange(sam.unit.level());
+    const range = game
+      .config()
+      .samRangeWithRadars(sam.unit.level(), sam.unit.radarLinks());
     if (sam.distSquared <= range * range) {
       result.push(sam.unit);
     }
@@ -607,7 +614,9 @@ export function siloToUpgradeForSalvo(
 
     let protection = 0;
     for (const sam of ourSams) {
-      const range = game.config().samRange(sam.level());
+      const range = game
+        .config()
+        .samRangeWithRadars(sam.level(), sam.radarLinks());
       const distSquared = game.euclideanDistSquared(silo.tile(), sam.tile());
       if (distSquared <= range * range) {
         protection += sam.level();

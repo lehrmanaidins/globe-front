@@ -25,8 +25,12 @@ export class MoveWarshipExecution implements Execution {
     // Get water component of new TargetTile for connectivity check
     const newPatrolTileWaterComponent = mg.getWaterComponent(this.position);
     // Cache warship list and build a lookup map — avoids repeated iteration
+    // Submarines take the same orders. A rod from god takes the tile as
+    // where to drop (OrbitalExecution checks it lies under its band).
     const warshipMap = new Map(
-      this.owner.units(UnitType.Warship).map((u) => [u.id(), u]),
+      this.owner
+        .units([UnitType.Warship, UnitType.Submarine, UnitType.RodFromGod])
+        .map((u) => [u.id(), u]),
     );
     // Deduplicate ids so each warship is only moved once
     for (const unitId of new Set(this.unitIds)) {
@@ -37,6 +41,10 @@ export class MoveWarshipExecution implements Execution {
       }
       if (!warship.isActive()) {
         console.warn(`MoveWarshipExecution: warship ${unitId} is not active`);
+        continue;
+      }
+      if (warship.type() === UnitType.RodFromGod) {
+        warship.setTargetTile(this.position);
         continue;
       }
       // Do not update the warship's patrolTile if it is in a different Water Component

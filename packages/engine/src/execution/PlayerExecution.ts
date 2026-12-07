@@ -2,6 +2,7 @@ import { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   Cell,
   PlayerType,
+  SeaStructures,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -70,7 +71,9 @@ export class PlayerExecution implements Execution {
   tick(ticks: number) {
     this.player.decayRelations();
     for (const u of this.player.units()) {
-      if (!Structures.has(u.type())) {
+      // Sea structures stand on water nobody owns: warships take oil rigs
+      // (OilRigExecution), not land.
+      if (!Structures.has(u.type()) || SeaStructures.has(u.type())) {
         continue;
       }
 

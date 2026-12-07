@@ -102,7 +102,11 @@ export function mirvLeakShare(
     )) {
       const owner = sam.owner();
       if (owner === attacker || owner.isFriendly(attacker)) continue;
-      if (distSquared > config.samRange(sam.level()) ** 2) continue;
+      if (
+        distSquared >
+        config.samRangeWithRadars(sam.level(), sam.radarLinks()) ** 2
+      )
+        continue;
       warheadsInRange.set(
         sam,
         (warheadsInRange.get(sam) ?? 0) + warheadsPerSample,

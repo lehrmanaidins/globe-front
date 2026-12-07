@@ -65,11 +65,26 @@ export const OF_ICONS = {
   port: { file: "PortIcon.svg" },
   "missile-silo": { file: "MissileSiloIconWhite.svg" },
   "sam-launcher": { file: "SamLauncherIconWhite.svg" },
+  radar: { file: "RadarIconWhite.svg" },
+  hydrophone: { file: "HydrophoneIconWhite.svg" },
+  "oil-rig": { file: "OilRigIconWhite.svg" },
+  submarine: { file: "SubmarineIconWhite.svg" },
+  "launch-complex": { file: "LaunchComplexIconWhite.svg" },
+  satellite: { file: "SatelliteIconWhite.svg" },
+  "rod-from-god": { file: "RodFromGodIconWhite.svg" },
+  airport: { file: "AirportIconWhite.svg" },
+  bomber: { file: "BomberIconWhite.svg" },
+  paratrooper: { file: "ParatrooperIconWhite.svg" },
   warship: { file: "BattleshipIconWhite.svg" },
   boat: { file: "BoatIconWhite.svg" },
   "atom-bomb": { file: "NukeIconWhite.svg" },
   "hydrogen-bomb": { file: "MushroomCloudIconWhite.svg", crop: true },
   mirv: { file: "MIRVIcon.svg" },
+  // Build bar categories.
+  "land-installations": { file: "BuildIconWhite.svg" },
+  "coast-installations": { file: "AnchorIcon.svg" },
+  "sea-installations": { file: "SeaPlatformIconWhite.svg" },
+  ships: { file: "DestroyerIconWhite.svg" },
 } as const satisfies Record<string, IconFile>;
 
 export type OfIconName = keyof typeof OF_ICONS;

@@ -16,8 +16,10 @@ import {
   GameUpdateType,
   GameUpdateViewData,
   SpawnPhaseEndUpdate,
+  UnitIncomingUpdate,
   UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
+import type { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import {
   GameLike,
   ReadonlyTileSet,
@@ -25,6 +27,12 @@ import {
 } from "@openfront/engine-api/game/ReadViews";
 import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
+import {
+  DetectionRanges,
+  detectionRanges,
+  HiddenUnits,
+  unitVisibleTo,
+} from "@openfront/engine-lib/game/Detection";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
 import {
   PackedUnitUpdateDecoder,
@@ -68,12 +76,18 @@ function readCosmeticVisibility(): CosmeticVisibility {
   return new UserSettings().graphicsOverrides().cosmetics ?? {};
 }
 
+/** Allied or on the same team, for the radar visibility rule. */
+const friendlyViews = (a: PlayerLike, b: PlayerLike): boolean =>
+  (a as PlayerView).isFriendly(b as PlayerView);
+
 export class GameView implements GameLike {
   private lastUpdate: GameUpdateViewData | null;
   private startTick: Tick | null = null;
   private smallIDToID = new Map<number, PlayerID>();
   private _players = new Map<PlayerID, PlayerView>();
   private _units = new Map<number, UnitView>();
+  /** Inbound warnings for nukes the local player hasn't detected yet. */
+  private heldWarnings = new Map<number, UnitIncomingUpdate>();
   /**
    * Long-lived state maps (renderer's plain-object shape). Each entry shares
    * its identity with the corresponding PlayerView.state / UnitView.state, so
@@ -478,7 +492,63 @@ export class GameView implements GameLike {
 
     this.motion.advance(gu.tick, this.plannedUnits);
 
+    this.applyRadarVisibility(gu);
     this.populateFrame(gu);
+  }
+
+  /**
+   * Takes the hidden units (nukes) the local player can't see out of the
+   * renderer's unit map, and puts them back once a radar of theirs (or of a
+   * friend's) covers them. Spectators and replays see everything.
+   */
+  private applyRadarVisibility(gu: GameUpdateViewData): void {
+    const me = this._myPlayer;
+    let seesAll: boolean | undefined;
+    let ranges: DetectionRanges | undefined;
+    for (const unit of this._units.values()) {
+      if (!HiddenUnits.has(unit.type())) continue;
+      if (seesAll === undefined) {
+        seesAll = me === null || this.isSpectator();
+        ranges = detectionRanges(this._config);
+      }
+      const hidden =
+        me !== null &&
+        !seesAll &&
+        unit.isActive() &&
+        !unitVisibleTo(this, unit, ranges!, friendlyViews, me);
+      if (hidden === unit._hiddenFromMe) continue;
+      unit._hiddenFromMe = hidden;
+      if (hidden) {
+        this._unitStates.delete(unit.id());
+      } else {
+        this._unitStates.set(unit.id(), unit.state);
+      }
+    }
+
+    // An inbound warning for a nuke I can't see waits until I can.
+    const incoming = (gu.updates[GameUpdateType.UnitIncoming] ??
+      []) as UnitIncomingUpdate[];
+    const shown: UnitIncomingUpdate[] = [];
+    for (const u of incoming) {
+      if (this._units.get(u.unitID)?._hiddenFromMe === true) {
+        this.heldWarnings.set(u.unitID, u);
+      } else {
+        shown.push(u);
+      }
+    }
+    for (const [id, u] of this.heldWarnings) {
+      const unit = this._units.get(id);
+      if (unit === undefined || !unit.isActive()) {
+        this.heldWarnings.delete(id);
+      } else if (!unit._hiddenFromMe) {
+        this.heldWarnings.delete(id);
+        shown.push(u);
+      }
+    }
+    if (incoming.length > 0 || shown.length > 0) {
+      (gu.updates as Record<number, unknown[]>)[GameUpdateType.UnitIncoming] =
+        shown;
+    }
   }
 
   // ── FrameData population ────────────────────────────────────────────────
@@ -500,7 +570,7 @@ export class GameView implements GameLike {
     // Trail update: walk active trail-type units and stamp/decay.
     this._trailIdsScratch.length = 0;
     for (const u of this._units.values()) {
-      if (u.isActive() && TRAIL_TYPES.has(u.type())) {
+      if (u.isActive() && !u._hiddenFromMe && TRAIL_TYPES.has(u.type())) {
         this._trailIdsScratch.push(u.id());
       }
     }
@@ -933,10 +1003,12 @@ export class GameView implements GameLike {
   }
   units(...types: UnitType[]): UnitView[] {
     if (types.length === 0) {
-      return Array.from(this._units.values()).filter((u) => u.isActive());
+      return Array.from(this._units.values()).filter(
+        (u) => u.isActive() && !u._hiddenFromMe,
+      );
     }
     return Array.from(this._units.values()).filter(
-      (u) => u.isActive() && types.includes(u.type()),
+      (u) => u.isActive() && !u._hiddenFromMe && types.includes(u.type()),
     );
   }
 

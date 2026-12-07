@@ -6,6 +6,12 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
+import {
+  BUILD_CATEGORIES,
+  buildCategoryAction,
+  categoryUnits,
+  slotOfDigit,
+} from "./BuildCategories";
 import { favoriteSlotForKey } from "./EmojiKeys";
 import { Platform } from "./Platform";
 import { UIState } from "./UIState";
@@ -142,6 +148,10 @@ export function highlightTypesForUnit(
       return [UnitType.Port];
     case UnitType.MIRV:
       return [UnitType.MissileSilo];
+    // A SAM and the radars that feed it are placed with each other in mind.
+    case UnitType.SAMLauncher:
+    case UnitType.Radar:
+      return [UnitType.SAMLauncher, UnitType.Radar];
     default:
       return [unitType];
   }
@@ -178,6 +188,14 @@ export class TouchGhostPlacementDragStartEvent implements GameEvent {
     public readonly x: number,
     public readonly y: number,
   ) {}
+}
+
+/**
+ * The build bar's open category changed (UIState.buildCategory): its list
+ * opened, closed, or moved to another category.
+ */
+export class BuildCategoryEvent implements GameEvent {
+  constructor(public readonly slot: number | null) {}
 }
 
 export class SwapRocketDirectionEvent implements GameEvent {
@@ -641,66 +659,24 @@ export class InputHandler {
       { ignoreShift },
     );
 
-    let buildKeybinds: string[] = [
-      "buildCity",
-      "buildFactory",
-      "buildPort",
-      "buildDefensePost",
-      "buildMissileSilo",
-      "buildSamLauncher",
-      "buildAtomBomb",
-      "buildHydrogenBomb",
-      "buildWarship",
-      "buildMIRV",
-    ];
-    buildKeybinds = buildKeybinds.map((i: string): string => {
-      return this.keybinds[i];
-    });
-    buildKeybinds.push(
-      ...[
-        "Numpad0",
-        "Numpad1",
-        "Numpad2",
-        "Numpad3",
-        "Numpad4",
-        "Numpad5",
-        "Numpad6",
-        "Numpad7",
-        "Numpad8",
-        "Numpad9",
-        "Digit0",
-        "Digit1",
-        "Digit2",
-        "Digit3",
-        "Digit4",
-        "Digit5",
-        "Digit6",
-        "Digit7",
-        "Digit8",
-        "Digit9",
-      ],
+    // The number keys work in two steps: a category key opens that
+    // category's list on the build bar, then a number picks from the list.
+    let buildKeybinds: string[] = BUILD_CATEGORIES.map(
+      (_, slot) => this.keybinds[buildCategoryAction(slot)],
     );
-    buildKeybinds.push(
-      ...buildKeybinds.map((t) => {
-        return "Shift+" + t;
-      }),
-    );
+    for (const digit of "0123456789") {
+      buildKeybinds.push(`Digit${digit}`, `Numpad${digit}`);
+    }
+    buildKeybinds.push(...buildKeybinds.map((t) => "Shift+" + t));
     buildKeybinds = [...new Set(buildKeybinds)].filter((v): v is string =>
       Boolean(v),
     );
     for (const i of buildKeybinds) {
       this.addKeybindAndEvent(
         i,
-        (e: KeyboardEvent) => {
-          const matchedBuild = this.resolveBuildKeybind(e.code, e.shiftKey);
-
-          if (matchedBuild !== null) {
-            this.setGhostStructure(matchedBuild);
-          }
-        },
+        (e: KeyboardEvent) => this.onBuildKey(e.code, e.shiftKey),
         () => this.canUseBuildKeybinds(),
-        (e: KeyboardEvent) =>
-          this.resolveBuildKeybind(e.code, e.shiftKey) !== null,
+        (e: KeyboardEvent) => this.resolveBuildKey(e.code, e.shiftKey) !== null,
       );
     }
   }
@@ -928,6 +904,11 @@ export class InputHandler {
         if (e.code === "Escape") {
           e.preventDefault();
           let closedUI = false;
+
+          if ((this.uiState.buildCategory ?? null) !== null) {
+            this.setBuildCategory(null);
+            closedUI = true;
+          }
 
           if (this.uiState.ghostStructure !== null) {
             this.setGhostStructure(null);
@@ -1877,37 +1858,65 @@ export class InputHandler {
   }
 
   /**
-   * Resolves a keyup code to a build action: exact code match first, then digit/Numpad alias.
-   * Returns the UnitType to set as ghost, or null if no build keybind matched.
+   * What a build key does: with a category's list open, a number picks the
+   * unit at that place in the list (1 is the first, 0 the tenth); otherwise,
+   * or when the list is shorter, a category key opens that category. Exact
+   * keybind matches win over the digit/Numpad alias.
    */
-  private resolveBuildKeybind(
+  private resolveBuildKey(
     code: string,
     shiftKey: boolean,
-  ): PlayerBuildableUnitType | null {
-    const buildKeybinds: ReadonlyArray<{
-      key: string;
-      type: PlayerBuildableUnitType;
-    }> = [
-      { key: "buildCity", type: UnitType.City },
-      { key: "buildFactory", type: UnitType.Factory },
-      { key: "buildPort", type: UnitType.Port },
-      { key: "buildDefensePost", type: UnitType.DefensePost },
-      { key: "buildMissileSilo", type: UnitType.MissileSilo },
-      { key: "buildSamLauncher", type: UnitType.SAMLauncher },
-      { key: "buildAtomBomb", type: UnitType.AtomBomb },
-      { key: "buildHydrogenBomb", type: UnitType.HydrogenBomb },
-      { key: "buildWarship", type: UnitType.Warship },
-      { key: "buildMIRV", type: UnitType.MIRV },
-    ];
-    for (const { key, type } of buildKeybinds) {
-      if (this.keybindMatchesEvent({ code, shiftKey }, this.keybinds[key]))
-        return type;
+  ): { pick: PlayerBuildableUnitType } | { open: number } | null {
+    const open = this.uiState.buildCategory ?? null;
+    const digit = this.digitFromKeyCode(code);
+    if (open !== null && digit !== null && !shiftKey) {
+      const units = this.categoryUnits(open);
+      const index = slotOfDigit(Number(digit));
+      if (index < units.length) return { pick: units[index] };
     }
-    for (const { key, type } of buildKeybinds) {
-      if (this.buildKeybindMatchesDigit(code, shiftKey, this.keybinds[key]))
-        return type;
+    const actions = BUILD_CATEGORIES.map(
+      (_, slot) => this.keybinds[buildCategoryAction(slot)],
+    );
+    for (let slot = 0; slot < actions.length; slot++) {
+      if (this.keybindMatchesEvent({ code, shiftKey }, actions[slot]))
+        return { open: slot };
+    }
+    for (let slot = 0; slot < actions.length; slot++) {
+      if (this.buildKeybindMatchesDigit(code, shiftKey, actions[slot]))
+        return { open: slot };
     }
     return null;
+  }
+
+  private onBuildKey(code: string, shiftKey: boolean): void {
+    const action = this.resolveBuildKey(code, shiftKey);
+    if (action === null) return;
+    if ("pick" in action) {
+      this.setBuildCategory(null);
+      this.setGhostStructure(action.pick);
+      return;
+    }
+    // The open category's key closes its list again.
+    const open = this.uiState.buildCategory ?? null;
+    this.setBuildCategory(open === action.open ? null : action.open);
+  }
+
+  /** The units a category slot lists in this game. */
+  public categoryUnits(slot: number): PlayerBuildableUnitType[] {
+    const category = BUILD_CATEGORIES[slot];
+    if (category === undefined) return [];
+    const config = this.gameView.config?.();
+    return categoryUnits(
+      category,
+      (type) => config?.isUnitDisabled?.(type) ?? false,
+    );
+  }
+
+  /** Opens a category's list on the build bar, or closes it (null). */
+  public setBuildCategory(slot: number | null): void {
+    if ((this.uiState.buildCategory ?? null) === slot) return;
+    this.uiState.buildCategory = slot;
+    this.eventBus.emit(new BuildCategoryEvent(slot));
   }
 
   // Dead players and spectators keep the build hotkeys: their ghost can't

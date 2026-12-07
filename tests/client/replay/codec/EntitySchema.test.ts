@@ -146,6 +146,8 @@ const baseUnit: UnitState = {
   samUpgradeStartRange: null,
   samUpgradeTargetLevel: null,
   samUpgradeDuration: null,
+  radarLinks: 0,
+  revealed: false,
 };
 
 const unitAlternatives: { [K in keyof UnitFields]: UnitFields[K] } = {
@@ -175,6 +177,8 @@ const unitAlternatives: { [K in keyof UnitFields]: UnitFields[K] } = {
   samUpgradeStartRange: 70.5,
   samUpgradeTargetLevel: 2,
   samUpgradeDuration: 150,
+  radarLinks: 3,
+  revealed: true,
 };
 
 function roundTripFull<T>(

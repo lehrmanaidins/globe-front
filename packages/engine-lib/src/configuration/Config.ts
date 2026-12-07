@@ -240,6 +240,9 @@ export class Config {
           upgradable: true,
         };
         break;
+      case UnitType.Radar:
+        info = { constructionDuration: this.instantBuild() ? 0 : 5 * 10 };
+        break;
       case UnitType.City:
       case UnitType.Factory:
         info = {
@@ -247,6 +250,35 @@ export class Config {
           upgradable: true,
         };
         break;
+      case UnitType.Hydrophone:
+        info = {
+          maxHealth: 500,
+          constructionDuration: this.instantBuild() ? 0 : 5 * 10,
+        };
+        break;
+      case UnitType.OilRig:
+        info = {
+          maxHealth: 1000,
+          constructionDuration: this.instantBuild() ? 0 : 10 * 10,
+        };
+        break;
+      case UnitType.Submarine:
+        info = { maxHealth: 600 };
+        break;
+      case UnitType.LaunchComplex:
+        info = { constructionDuration: this.instantBuild() ? 0 : 20 * 10 };
+        break;
+      case UnitType.Airport:
+        info = {
+          constructionDuration: this.instantBuild() ? 0 : 10 * 10,
+          upgradable: true,
+        };
+        break;
+      case UnitType.Satellite:
+      case UnitType.RodFromGod:
+      case UnitType.TradePlane:
+      case UnitType.Bomber:
+      case UnitType.Paratrooper:
       case UnitType.TransportShip:
       case UnitType.SAMMissile:
       case UnitType.AtomBomb:
@@ -428,13 +460,135 @@ export class Config {
     return unitType === UnitType.HydrogenBomb ? 1000 : 150;
   }
 
+  /**
+   * A SAM's range at a level with one radar feeding it. Rational growth:
+   * level 1 = 70, level 5 just above hydro range, approaching 150.
+   */
   samRange(level: number): number {
-    // rational growth function (level 1 = 70, level 5 just above hydro range, asymptotically approaches 150)
-    return this.maxSamRange() - 480 / (level + 5);
+    return 150 - 480 / (level + 5);
   }
 
+  /**
+   * Percent of samRange a SAM reaches with `radars` of its owner's radars
+   * within radarLinkRange. With none it has its plain range (100); the first
+   * radar adds 50, and each more adds half of what the last one added
+   * (150, 175, 188, …), never past 200.
+   */
+  samRadarPct(radars: number): number {
+    const k = Math.max(0, Math.min(16, Math.floor(radars)));
+    return 200 - (100 >> k);
+  }
+
+  /** samRange(level) extended by the radars feeding the SAM. */
+  samRangeWithRadars(level: number, radars: number): number {
+    return (this.samRange(level) * this.samRadarPct(radars)) / 100;
+  }
+
+  /** The farthest any SAM can reach: samRange's limit with full radar cover. */
   maxSamRange(): number {
+    return 300;
+  }
+
+  /** How close a radar must be to a SAM to extend its range. */
+  radarLinkRange(): number {
+    return 40;
+  }
+
+  /** How far a radar sees hidden units (nukes, submarines). */
+  radarDetectionRange(): number {
     return 150;
+  }
+
+  /** How far a hydrophone hears hidden sea units (submarines). */
+  hydrophoneRange(): number {
+    return 100;
+  }
+
+  /** Ground radius of a satellite's view: it sees hidden units under it. */
+  satelliteConeRange(): number {
+    return 70;
+  }
+
+  /** Satellites a player may have up at once. */
+  maxSatellites(): number {
+    return 3;
+  }
+
+  /** Ticks a satellite or rod climbs from its complex; SAMs reach it then. */
+  orbitalLaunchTicks(): number {
+    return 60;
+  }
+
+  /** Tiles an orbiting satellite or rod covers each tick. */
+  orbitalSpeed(): number {
+    return 2;
+  }
+
+  /** How far from a rod's band a drop point may be and still be reached. */
+  rodDropTolerance(): number {
+    return 40;
+  }
+
+  /** Ticks a rod takes to fall from orbit onto its target. */
+  rodFallTicks(): number {
+    return 20;
+  }
+
+  /** A rod's blast: units within outer go, land within inner is cleared. */
+  rodMagnitude(): { inner: number; outer: number } {
+    return { inner: 5, outer: 10 };
+  }
+
+  /** Ticks a submarine stays revealed after it torpedoes a sea unit. */
+  submarineRevealTicks(): number {
+    return 50;
+  }
+
+  /** Ticks between a submarine's torpedoes. */
+  submarineTorpedoRate(): number {
+    return 30;
+  }
+
+  /** Gold an oil rig earns its owner every 10 ticks. */
+  oilRigGold(): bigint {
+    return 5_000n;
+  }
+
+  /** How close an enemy warship must be to an oil rig to take it over. */
+  oilRigCaptureRange(): number {
+    return 6;
+  }
+
+  /** Ticks an uncontested enemy warship needs beside an oil rig to take it. */
+  oilRigCaptureTicks(): number {
+    return 50;
+  }
+
+  /** How far from its owner's coast a sea structure may stand. */
+  seaStructureMaxCoastDistance(): number {
+    return 20;
+  }
+
+  /** Tiles a plane covers each tick. */
+  planeSpeed(type: UnitType): number {
+    switch (type) {
+      case UnitType.TradePlane:
+        return 4;
+      case UnitType.Bomber:
+        return 3;
+      default:
+        return 3;
+    }
+  }
+
+  /** How far from an airport bombers and paratroopers can reach. */
+  airRange(): number {
+    return 600;
+  }
+
+  /** A bomber's blast: structures within it lose a level, troops die. */
+  bomberRadius(): number {
+    return 8;
   }
 
   structureMinDist(): number {

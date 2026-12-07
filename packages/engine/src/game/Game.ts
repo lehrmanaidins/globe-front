@@ -120,6 +120,37 @@ export interface UnitParamsMap {
 
   [UnitType.SAMLauncher]: Record<string, never>;
 
+  [UnitType.Radar]: Record<string, never>;
+
+  [UnitType.Hydrophone]: Record<string, never>;
+
+  [UnitType.OilRig]: Record<string, never>;
+
+  [UnitType.LaunchComplex]: Record<string, never>;
+
+  [UnitType.Airport]: Record<string, never>;
+
+  [UnitType.Submarine]: {
+    patrolTile: TileRef;
+  };
+
+  [UnitType.Satellite]: Record<string, never>;
+
+  [UnitType.RodFromGod]: Record<string, never>;
+
+  [UnitType.TradePlane]: {
+    targetUnit: Unit;
+  };
+
+  [UnitType.Bomber]: {
+    targetTile: TileRef;
+  };
+
+  [UnitType.Paratrooper]: {
+    targetTile: TileRef;
+    troops: number;
+  };
+
   [UnitType.City]: Record<string, never>;
 }
 
@@ -289,6 +320,13 @@ export interface Unit extends UnitLike {
   isInCooldown(): boolean;
   missileTimerQueue(): number[];
   samLauncherState(): SamLauncherState | undefined;
+  /** SAMs: how many of the owner's finished radars feed this launcher. */
+  radarLinks(): number;
+  setRadarLinks(links: number): void;
+
+  /** Hidden units: seen by everyone until `tick` (a submarine that fired). */
+  revealUntil(tick: number): void;
+  isRevealed(): boolean;
 
   // Trade Ships
   setSafeFromPirates(): void; // Only for trade ships

@@ -1123,7 +1123,9 @@ export class NationNukeBehavior {
         const samLevel = sam.unit.level();
         if (samLevel >= 5) continue; // Can't outrange level 5+ SAMs
 
-        const samRange = this.game.config().samRange(samLevel);
+        const samRange = this.game
+          .config()
+          .samRangeWithRadars(samLevel, sam.unit.radarLinks());
         const distToSam = Math.sqrt(
           this.game.euclideanDistSquared(tile, sam.unit.tile()),
         );

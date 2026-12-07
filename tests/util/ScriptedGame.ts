@@ -273,7 +273,10 @@ const STRUCTURES = [
   UnitType.Factory,
   UnitType.DefensePost,
   UnitType.SAMLauncher,
+  UnitType.Radar,
   UnitType.MissileSilo,
+  UnitType.LaunchComplex,
+  UnitType.Airport,
 ] as const;
 
 function nearbyWater(
@@ -332,6 +335,13 @@ function buildStructureIntent(
   ) {
     unit = UnitType.MissileSilo;
   } else if (
+    p.units(UnitType.Airport).length === 0 &&
+    canAfford(game, p, UnitType.Airport) &&
+    rand.chance(2)
+  ) {
+    // Two humans' airports trade: trade planes.
+    unit = UnitType.Airport;
+  } else if (
     p.units(UnitType.SAMLauncher).length === 0 &&
     canAfford(game, p, UnitType.SAMLauncher) &&
     rand.chance(2)
@@ -372,6 +382,65 @@ function buildWarshipIntent(
     return null;
   }
   return { type: "build_unit", unit: UnitType.Warship, tile: water };
+}
+
+/** A hydrophone or an oil rig on the water off one of the player's shores. */
+function buildSeaStructureIntent(
+  game: Game,
+  p: Player,
+  rand: PseudoRandom,
+): Intent | null {
+  // An oil rig once the player can afford one, a cheap hydrophone before.
+  const unit =
+    p.units(UnitType.OilRig).length === 0 && canAfford(game, p, UnitType.OilRig)
+      ? UnitType.OilRig
+      : UnitType.Hydrophone;
+  if (!canAfford(game, p, unit)) return null;
+  const shores = [...p.borderTiles()].filter((t) => game.isShore(t));
+  for (let i = 0; i < 10; i++) {
+    const shore = pick(rand, shores);
+    if (shore === null) return null;
+    const water = nearbyWater(game, shore, rand);
+    if (water !== null && p.canBuild(unit, water) !== false) {
+      return { type: "build_unit", unit, tile: water };
+    }
+  }
+  return null;
+}
+
+function buildSubmarineIntent(
+  game: Game,
+  p: Player,
+  rand: PseudoRandom,
+): Intent | null {
+  if (!canAfford(game, p, UnitType.Submarine)) return null;
+  const port = pick(
+    rand,
+    p.units(UnitType.Port).filter((u) => !u.isUnderConstruction()),
+  );
+  if (port === null) return null;
+  const water = nearbyWater(game, port.tile(), rand);
+  if (water === null || p.canBuild(UnitType.Submarine, water) === false) {
+    return null;
+  }
+  return { type: "build_unit", unit: UnitType.Submarine, tile: water };
+}
+
+/** A bomber or paratroopers sent from one of the player's airports. */
+function airStrikeIntent(
+  game: Game,
+  p: Player,
+  rand: PseudoRandom,
+  other: Player | null,
+): Intent | null {
+  if (other === null) return null;
+  const unit = rand.chance(2) ? UnitType.Bomber : UnitType.Paratrooper;
+  if (!canAfford(game, p, unit)) return null;
+  const tile = randomOwnedTile(rand, other);
+  if (tile === null || p.canBuild(unit, tile) === false) return null;
+  return unit === UnitType.Paratrooper
+    ? { type: "build_unit", unit, tile, troops: p.troops() / 5 }
+    : { type: "build_unit", unit, tile };
 }
 
 function launchBombIntent(
@@ -419,7 +488,7 @@ function moveWarshipIntent(
   p: Player,
   rand: PseudoRandom,
 ): Intent | null {
-  const ships = p.units(UnitType.Warship);
+  const ships = p.units([UnitType.Warship, UnitType.Submarine]);
   const ship = pick(rand, ships);
   if (ship === null) return null;
   const enemyBoats = game
@@ -459,6 +528,14 @@ function playIntent(game: Game, p: Player, rand: PseudoRandom): Intent | null {
     const warshipIntent = buildWarshipIntent(game, p, rand);
     if (warshipIntent !== null) return warshipIntent;
   }
+  if (
+    p.units(UnitType.Hydrophone).length === 0 &&
+    canAfford(game, p, UnitType.Hydrophone) &&
+    rand.chance(4)
+  ) {
+    const seaIntent = buildSeaStructureIntent(game, p, rand);
+    if (seaIntent !== null) return seaIntent;
+  }
   const others = game.players().filter((o) => o !== p && o.isPlayer());
   const other = pick(rand, others);
   const own = (types: UnitType[]) => p.units(types);
@@ -484,7 +561,7 @@ function playIntent(game: Game, p: Player, rand: PseudoRandom): Intent | null {
     if (bombIntent !== null) return bombIntent;
   }
 
-  switch (rand.nextInt(0, 22)) {
+  switch (rand.nextInt(0, 25)) {
     case 0:
     case 1:
     case 2: {
@@ -585,6 +662,12 @@ function playIntent(game: Game, p: Player, rand: PseudoRandom): Intent | null {
         type: "mark_disconnected",
         isDisconnected: !p.isDisconnected() && rand.chance(3),
       };
+    case 22:
+      return buildSeaStructureIntent(game, p, rand);
+    case 23:
+      return buildSubmarineIntent(game, p, rand);
+    case 24:
+      return airStrikeIntent(game, p, rand, other);
   }
   return null;
 }

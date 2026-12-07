@@ -18,6 +18,7 @@ uniform vec2 uMapSize;
 uniform float uTrailAlpha;
 uniform float uTime;              // seconds, for animated effect styles
 uniform int uAltView;
+uniform int uHideNukes;            // 1 over a globe: nukes leave contrails instead
 
 in vec2 vWorldPos;
 out vec4 fragColor;
@@ -31,6 +32,7 @@ void main() {
   uint owner = trailVal & 0xFFFu;       // bits 0-11 = owner smallID
   if (owner == 0u) discard;
   uint isNuke = (trailVal >> 12) & 1u;  // bit 12 = nuke trail
+  if (isNuke == 1u && uHideNukes != 0) discard;
 
   vec3 color;
   if (uAltView != 0) {

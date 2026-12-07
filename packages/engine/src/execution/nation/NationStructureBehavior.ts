@@ -668,6 +668,8 @@ export class NationStructureBehavior implements NukeFund {
 
   private doHandleStructures(): boolean {
     this.placement.startRound();
+    // Each SAM gets one radar to extend its reach, before anything else.
+    if (this.buildRadarForSam()) return true;
     const config = this.game.config();
     const citiesDisabled = config.isUnitDisabled(UnitType.City);
     const cityCount = this.cityCount();
@@ -1177,6 +1179,41 @@ export class NationStructureBehavior implements NukeFund {
           !this.player.isFriendly(p) &&
           p.unitCount(UnitType.MissileSilo) > 0,
       );
+  }
+
+  /**
+   * Builds a radar next to one of our SAMs that no radar of ours (finished
+   * or not) extends yet. Our own SAM-cover planning counts each SAM at its
+   * plain range, so the radar is extra reach on top.
+   */
+  private buildRadarForSam(): boolean {
+    const config = this.game.config();
+    if (config.isUnitDisabled(UnitType.Radar)) return false;
+    if (this.player.unitsOwned(UnitType.SAMLauncher) === 0) return false;
+    const sams = this.player.units(UnitType.SAMLauncher);
+    const link = config.radarLinkRange();
+    const radars = this.player.units(UnitType.Radar);
+    const blind = sams.filter(
+      (sam) =>
+        !radars.some(
+          (radar) =>
+            this.game.euclideanDistSquared(radar.tile(), sam.tile()) <=
+            link * link,
+        ),
+    );
+    if (blind.length === 0) return false;
+    if (this.spendableGold() < this.getPerceivedCost(UnitType.Radar)) {
+      return false;
+    }
+    const tile = this.placement.radarTileNear(
+      blind.map((sam) => sam.tile()),
+      Math.floor(link * 0.75),
+    );
+    if (tile === null) return false;
+    this.game.addExecution(
+      new ConstructionExecution(this.player, UnitType.Radar, tile),
+    );
+    return true;
   }
 
   /** Builds a SAM over some of our structures that no SAM covers yet, not even one under construction. */

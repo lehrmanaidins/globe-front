@@ -50,6 +50,8 @@ function unit(overrides: Partial<UnitState> = {}): UnitState {
     samUpgradeStartRange: null,
     samUpgradeTargetLevel: null,
     samUpgradeDuration: null,
+    radarLinks: 0,
+    revealed: false,
     ...overrides,
   };
 }

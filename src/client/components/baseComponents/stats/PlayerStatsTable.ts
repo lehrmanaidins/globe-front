@@ -12,8 +12,8 @@ import { translateText } from "../../../Utils";
 // Display order for the buildings table. Declared as a Record rather than a
 // bare array so `satisfies` fails compilation when a structure is added to
 // `otherUnits` without being placed here — a standalone type-level assertion
-// would trip no-unused-vars. "wshp" is the one deliberate omission: warships
-// are not buildings and have their own section below.
+// would trip no-unused-vars. "wshp" and "subm" are the deliberate omissions:
+// ships are not buildings and have their own section below.
 const BUILDING_ORDER = {
   city: 1,
   port: 2,
@@ -21,8 +21,13 @@ const BUILDING_ORDER = {
   defp: 4,
   silo: 5,
   saml: 6,
+  radr: 7,
+  hydr: 8,
+  oilr: 9,
+  lnch: 10,
+  airp: 11,
 } as const satisfies Record<
-  Exclude<(typeof otherUnits)[number], "wshp">,
+  Exclude<(typeof otherUnits)[number], "wshp" | "subm">,
   number
 >;
 
@@ -41,8 +46,14 @@ const UNIT_LABEL_KEYS = {
   fact: "unit_type.factory",
   port: "unit_type.port",
   saml: "unit_type.sam_launcher",
+  radr: "unit_type.radar",
   silo: "unit_type.missile_silo",
   wshp: "unit_type.warship",
+  subm: "unit_type.submarine",
+  hydr: "unit_type.hydrophone",
+  oilr: "unit_type.oil_rig",
+  lnch: "unit_type.launch_complex",
+  airp: "unit_type.airport",
   abomb: "unit_type.atom_bomb",
   hbomb: "unit_type.hydrogen_bomb",
   mirv: "unit_type.mirv",
@@ -174,9 +185,15 @@ export class PlayerStatsTable extends LitElement {
           })),
           "player_stats_table.building",
         )}
-        ${statsSection("player_stats_table.warship_stats", UNIT_COLUMNS, [
-          { values: slots(stats?.units?.wshp, 4) },
-        ])}
+        ${statsSection(
+          "player_stats_table.warship_stats",
+          UNIT_COLUMNS,
+          (["wshp", "subm"] as const).map((key) => ({
+            label: UNIT_LABEL_KEYS[key],
+            values: slots(stats?.units?.[key], 4),
+          })),
+          "player_stats_table.ship_type",
+        )}
         ${statsSection(
           "player_stats_table.ship_arrivals",
           [

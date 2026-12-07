@@ -10,9 +10,17 @@ import { EventBus } from "@openfront/shared/EventBus";
 import { html, LitElement, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
 import "../../components/OfIcon";
+import {
+  BUILD_CATEGORIES,
+  BUILD_SLOT_DIGITS,
+  BuildCategory,
+  buildCategoryAction,
+  categoryUnits,
+} from "../../BuildCategories";
 import type { OfIconName } from "../../components/OfIcon";
 import { Controller } from "../../Controller";
 import {
+  BuildCategoryEvent,
   ConfirmGhostStructureEvent,
   InputHandler,
   ToggleStructureEvent,
@@ -38,8 +46,8 @@ type BuildState = "ready" | "poor" | "locked";
 /** What picking a unit depends on, read once per render. */
 interface BuildNeeds {
   gold: Gold;
-  hasSilo: boolean;
-  hasPort: boolean;
+  /** The prerequisite structures the player has at least one of. */
+  owned: ReadonlySet<UnitType>;
 }
 
 // Look. Sizes, colours, radii and spacing of each part live here, so a
@@ -141,6 +149,85 @@ const COUNT =
   "hidden lg:block col-start-2 row-start-2 justify-self-start text-xs leading-none tabular-nums hud-caps";
 const COUNT_EMPTY = "text-white/45";
 
+// A row of the open category's list: its number key, the unit's icon and
+// name, then its count and price (or the lock).
+const LIST =
+  "unit-display-list absolute z-[90] flex w-max flex-col gap-0.5 rounded-md p-1 hud-modal";
+const LIST_TITLE =
+  "px-1 pb-0.5 text-[10px] leading-none text-white/60 hud-caps";
+const ENTRY =
+  "relative flex h-8 min-w-44 items-center gap-1.5 rounded-sm border px-1.5 text-white cursor-pointer transition-colors";
+const ENTRY_KEY =
+  "h-[14px] min-w-[14px] rounded-[3px] bg-white/10 px-0.5 text-center text-[10px] leading-[14px] text-white/70";
+const ENTRY_NAME = "flex-1 text-xs leading-none";
+const ENTRY_COUNT = "text-xs leading-none tabular-nums text-white/60";
+const ENTRY_EMPTY = "px-1.5 py-1 text-xs text-white/55";
+
+/** The icon and translation key of each unit the bar lists. */
+const UNIT_LOOK: Record<string, { icon: OfIconName; key: string }> = {
+  [UnitType.City]: { icon: "city", key: "city" },
+  [UnitType.Factory]: { icon: "factory", key: "factory" },
+  [UnitType.Port]: { icon: "port", key: "port" },
+  [UnitType.DefensePost]: { icon: "shield", key: "defense_post" },
+  [UnitType.MissileSilo]: { icon: "missile-silo", key: "missile_silo" },
+  [UnitType.SAMLauncher]: { icon: "sam-launcher", key: "sam_launcher" },
+  [UnitType.Radar]: { icon: "radar", key: "radar" },
+  [UnitType.Hydrophone]: { icon: "hydrophone", key: "hydrophone" },
+  [UnitType.OilRig]: { icon: "oil-rig", key: "oil_rig" },
+  [UnitType.LaunchComplex]: { icon: "launch-complex", key: "launch_complex" },
+  [UnitType.Airport]: { icon: "airport", key: "airport" },
+  [UnitType.Warship]: { icon: "warship", key: "warship" },
+  [UnitType.Submarine]: { icon: "submarine", key: "submarine" },
+  [UnitType.Satellite]: { icon: "satellite", key: "satellite" },
+  [UnitType.RodFromGod]: { icon: "rod-from-god", key: "rod_from_god" },
+  [UnitType.Bomber]: { icon: "bomber", key: "bomber" },
+  [UnitType.Paratrooper]: { icon: "paratrooper", key: "paratrooper" },
+  [UnitType.AtomBomb]: { icon: "atom-bomb", key: "atom_bomb" },
+  [UnitType.HydrogenBomb]: { icon: "hydrogen-bomb", key: "hydrogen_bomb" },
+  [UnitType.MIRV]: { icon: "mirv", key: "mirv" },
+};
+
+/** Units counted on the bar beyond the original ones. */
+const COUNTED_TYPES = [
+  UnitType.Hydrophone,
+  UnitType.OilRig,
+  UnitType.Submarine,
+  UnitType.LaunchComplex,
+  UnitType.Satellite,
+  UnitType.Airport,
+] as const;
+
+/** Structures some units need first: one of them, built, will do. */
+const PREREQUISITE_TYPES = [
+  UnitType.MissileSilo,
+  UnitType.Port,
+  UnitType.LaunchComplex,
+  UnitType.Airport,
+] as const;
+
+/** What a unit needs first (any one of them), or nothing. */
+function prerequisitesOf(type: UnitType): readonly UnitType[] {
+  switch (type) {
+    case UnitType.AtomBomb:
+      // A submarine carries an atom bomb too, but it needs a port to build.
+      return [UnitType.MissileSilo, UnitType.Port];
+    case UnitType.HydrogenBomb:
+    case UnitType.MIRV:
+      return [UnitType.MissileSilo];
+    case UnitType.Warship:
+    case UnitType.Submarine:
+      return [UnitType.Port];
+    case UnitType.Satellite:
+    case UnitType.RodFromGod:
+      return [UnitType.LaunchComplex];
+    case UnitType.Bomber:
+    case UnitType.Paratrooper:
+      return [UnitType.Airport];
+    default:
+      return [];
+  }
+}
+
 /** How long a build button has to be held before it shows its details (cost etc.) */
 const PEEK_HOLD_MS = 450;
 /** How long the details stay up after the browser cancels the touch itself. */
@@ -166,6 +253,9 @@ export class UnitDisplay extends LitElement implements Controller {
   private _port = 0;
   private _defensePost = 0;
   private _samLauncher = 0;
+  private _radar = 0;
+  /** Levels owned of the newer unit types the bar counts. */
+  private _counts = new Map<UnitType, number>();
   private allDisabled = false;
   private enabledUnitCount = 0;
   private _hoveredUnitTooltip: {
@@ -174,6 +264,9 @@ export class UnitDisplay extends LitElement implements Controller {
     hotkey: string;
     element: HTMLElement;
   } | null = null;
+  /** The category tile under the mouse: its name shows above it. */
+  private _hoveredCategory: { slot: number; element: HTMLElement } | null =
+    null;
   /**
    * The unit the player is holding down. A touch device has no hover, so a
    * press-and-hold is how the cost and description are read before the unit
@@ -229,6 +322,7 @@ export class UnitDisplay extends LitElement implements Controller {
       this.isUnitDisplayed(unitType),
     ).length;
     this.allDisabled = this.enabledUnitCount === 0;
+    this.eventBus?.on(BuildCategoryEvent, () => this.requestUpdate());
     this.requestUpdate();
   }
 
@@ -359,16 +453,18 @@ export class UnitDisplay extends LitElement implements Controller {
     this.placeDrag = { pointerId: event.pointerId, unitType, active: false };
   }
 
+  /** Over the bar, or over the open category's list beside it. */
   private isOverBar(x: number, y: number): boolean {
-    const bounds =
-      this.querySelector(".unit-display-root")?.getBoundingClientRect();
-    return (
-      bounds !== undefined &&
-      x >= bounds.left &&
-      x <= bounds.right &&
-      y >= bounds.top &&
-      y <= bounds.bottom
-    );
+    return [".unit-display-root", ".unit-display-list"].some((selector) => {
+      const bounds = this.querySelector(selector)?.getBoundingClientRect();
+      return (
+        bounds !== undefined &&
+        x >= bounds.left &&
+        x <= bounds.right &&
+        y >= bounds.top &&
+        y <= bounds.bottom
+      );
+    });
   }
 
   /**
@@ -481,7 +577,7 @@ export class UnitDisplay extends LitElement implements Controller {
       if (event.type === "touchend" && isInBuildBar) {
         this.lastTouchClickItem =
           event.target instanceof Element
-            ? event.target.closest<HTMLElement>(".unit-display-grid > div")
+            ? event.target.closest<HTMLElement>("[data-unit]")
             : null;
       }
       const trackedTouchEnded = changedTouches.some(
@@ -581,6 +677,15 @@ export class UnitDisplay extends LitElement implements Controller {
       scroller?.addEventListener("scroll", this.onScroll);
     }
     this.clampTooltipToViewport();
+    // A list opened before its tile was drawn is placed once the tile is.
+    const slot = this.openCategory();
+    if (
+      slot !== null &&
+      this.querySelector(".unit-display-list") === null &&
+      this.querySelector(`[data-category-slot="${slot}"]`) !== null
+    ) {
+      this.requestUpdate();
+    }
   }
 
   /**
@@ -632,23 +737,18 @@ export class UnitDisplay extends LitElement implements Controller {
     const player = this.game?.myPlayer();
     return {
       gold: player?.gold() ?? 0n,
-      hasSilo: (player?.units(UnitType.MissileSilo).length ?? 0) > 0,
-      hasPort: (player?.units(UnitType.Port).length ?? 0) > 0,
+      owned: new Set(
+        PREREQUISITE_TYPES.filter((t) => (player?.units(t).length ?? 0) > 0),
+      ),
     };
   }
 
   // A missing silo or port wins over missing gold: more gold would not help.
   private buildState(item: UnitType, needs = this.buildNeeds()): BuildState {
     if (this.game?.config().isUnitDisabled(item)) return "locked";
-    switch (item) {
-      case UnitType.AtomBomb:
-      case UnitType.HydrogenBomb:
-      case UnitType.MIRV:
-        if (!needs.hasSilo) return "locked";
-        break;
-      case UnitType.Warship:
-        if (!needs.hasPort) return "locked";
-        break;
+    const required = prerequisitesOf(item);
+    if (required.length > 0 && !required.some((t) => needs.owned.has(t))) {
+      return "locked";
     }
     return this.cost(item) <= needs.gold ? "ready" : "poor";
   }
@@ -663,10 +763,9 @@ export class UnitDisplay extends LitElement implements Controller {
     state: Exclude<BuildState, "ready">,
   ): string {
     if (state === "poor") return translateText("build_menu.not_enough_money");
+    const required = prerequisitesOf(item)[0] ?? UnitType.MissileSilo;
     return translateText("build_menu.requires", {
-      unit: translateText(
-        item === UnitType.Warship ? "unit_type.port" : "unit_type.missile_silo",
-      ),
+      unit: translateText(`unit_type.${UNIT_LOOK[required].key}`),
     });
   }
 
@@ -688,8 +787,12 @@ export class UnitDisplay extends LitElement implements Controller {
     this._port = player.totalUnitLevels(UnitType.Port);
     this._defensePost = player.totalUnitLevels(UnitType.DefensePost);
     this._samLauncher = player.totalUnitLevels(UnitType.SAMLauncher);
+    this._radar = player.totalUnitLevels(UnitType.Radar);
     this._factories = player.totalUnitLevels(UnitType.Factory);
     this._warships = player.totalUnitLevels(UnitType.Warship);
+    for (const t of COUNTED_TYPES) {
+      this._counts.set(t, player.totalUnitLevels(t));
+    }
     this.requestUpdate();
   }
 
@@ -711,6 +814,8 @@ export class UnitDisplay extends LitElement implements Controller {
     // it on landscape phones (index.html orders it), spread over the panel's
     // width there. Below lg in portrait (side-bar) it is a column on the
     // right edge of the screen, where index.html fixes the host.
+    // Each tile is a category; the open one's units are listed beside the
+    // bar (outside the scroller, which would clip them).
     return html`
       <div
         class="unit-display-root relative p-1 w-full lg:px-2 lg:pb-2 lg:pt-0 side-bar:p-0.5 side-bar:w-auto side-bar:rounded-l-lg side-bar:hud-panel
@@ -726,91 +831,61 @@ export class UnitDisplay extends LitElement implements Controller {
           <div
             class="unit-display-grid grid gap-0.5 lg:gap-1 grid-rows-1 grid-flow-col auto-cols-fr lg:auto-cols-max lg:w-fit lg:mx-auto side-bar:grid-rows-none side-bar:grid-flow-row side-bar:grid-cols-1"
           >
-            ${this.renderUnitItem(
-              "city",
-              this._cities,
-              UnitType.City,
-              "city",
-              this.getHotkey("buildCity", "Digit1"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "factory",
-              this._factories,
-              UnitType.Factory,
-              "factory",
-              this.getHotkey("buildFactory", "Digit2"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "port",
-              this._port,
-              UnitType.Port,
-              "port",
-              this.getHotkey("buildPort", "Digit3"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "shield",
-              this._defensePost,
-              UnitType.DefensePost,
-              "defense_post",
-              this.getHotkey("buildDefensePost", "Digit4"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "missile-silo",
-              this._missileSilo,
-              UnitType.MissileSilo,
-              "missile_silo",
-              this.getHotkey("buildMissileSilo", "Digit5"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "sam-launcher",
-              this._samLauncher,
-              UnitType.SAMLauncher,
-              "sam_launcher",
-              this.getHotkey("buildSamLauncher", "Digit6"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "warship",
-              this._warships,
-              UnitType.Warship,
-              "warship",
-              this.getHotkey("buildWarship", "Digit7"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "atom-bomb",
-              null,
-              UnitType.AtomBomb,
-              "atom_bomb",
-              this.getHotkey("buildAtomBomb", "Digit8"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "hydrogen-bomb",
-              null,
-              UnitType.HydrogenBomb,
-              "hydrogen_bomb",
-              this.getHotkey("buildHydrogenBomb", "Digit9"),
-              needs,
-            )}
-            ${this.renderUnitItem(
-              "mirv",
-              null,
-              UnitType.MIRV,
-              "mirv",
-              this.getHotkey("buildMIRV", "Digit0"),
-              needs,
+            ${BUILD_CATEGORIES.map((category, slot) =>
+              this.renderCategoryItem(category, slot, needs),
             )}
           </div>
         </div>
-        ${this.renderUnitTooltip(needs)}
+        ${this.renderCategoryList(needs)} ${this.renderUnitTooltip(needs)}
+        ${this.renderCategoryTooltip()}
       </div>
     `;
+  }
+
+  /** The open category's slot, if its tile is drawn. */
+  private openCategory(): number | null {
+    return this.uiState?.buildCategory ?? null;
+  }
+
+  /** The units a category slot lists in this game. */
+  private listedUnits(slot: number): PlayerBuildableUnitType[] {
+    const category = BUILD_CATEGORIES[slot];
+    if (category === undefined) return [];
+    return categoryUnits(category, (type) =>
+      this.game.config().isUnitDisabled(type),
+    );
+  }
+
+  /** How many of a unit I have (levels), or null for one-shot weapons. */
+  private unitCount(type: UnitType): number | null {
+    switch (type) {
+      case UnitType.City:
+        return this._cities;
+      case UnitType.Factory:
+        return this._factories;
+      case UnitType.Port:
+        return this._port;
+      case UnitType.DefensePost:
+        return this._defensePost;
+      case UnitType.MissileSilo:
+        return this._missileSilo;
+      case UnitType.SAMLauncher:
+        return this._samLauncher;
+      case UnitType.Radar:
+        return this._radar;
+      case UnitType.Warship:
+        return this._warships;
+      default:
+        return this._counts.get(type) ?? null;
+    }
+  }
+
+  /** Opens a category's list, or closes it when it is the open one. */
+  private toggleCategory(slot: number) {
+    const open = this.openCategory() === slot;
+    this._hoveredCategory = null;
+    this.inputHandler.setBuildCategory(open ? null : slot);
+    this.requestUpdate();
   }
 
   private getHotkey(action: string, defaultCode: string): string {
@@ -824,48 +899,54 @@ export class UnitDisplay extends LitElement implements Controller {
     );
   }
 
-  private renderUnitItem(
-    icon: OfIconName,
-    number: number | null,
-    unitType: PlayerBuildableUnitType,
-    structureKey: string,
-    hotkey: string,
+  private renderCategoryItem(
+    category: BuildCategory,
+    slot: number,
     needs: BuildNeeds,
   ) {
-    if (!this.isUnitDisplayed(unitType)) {
-      return html``;
-    }
-    const selected = this.uiState.ghostStructure === unitType;
-    const state = this.buildState(unitType, needs);
-    const name = translateText("unit_type." + structureKey);
-    // The label stands in for what the tile holds, so the count goes in it.
+    const units = this.listedUnits(slot);
+    // A category whose units this game all disables has no tile. One with
+    // nothing in it yet (sea installations) keeps its place, dimmed.
+    if (category.units.length > 0 && units.length === 0) return html``;
+    const ghost = this.uiState.ghostStructure;
+    const open = this.openCategory() === slot;
+    const selected = open || (ghost !== null && units.includes(ghost));
+    const states = units.map((type) => this.buildState(type, needs));
+    const state: BuildState = states.every((st) => st === "locked")
+      ? "locked"
+      : states.includes("ready")
+        ? "ready"
+        : "poor";
+    const counts = units
+      .map((type) => this.unitCount(type))
+      .filter((n): n is number => n !== null);
+    const number = counts.length > 0 ? counts.reduce((a, b) => a + b, 0) : null;
+    const showLock = state === "locked" && units.length > 0;
+    const hotkey = this.getHotkey(
+      buildCategoryAction(slot),
+      `Digit${BUILD_SLOT_DIGITS[slot]}`,
+    );
+    const name = translateText(`build_menu.category.${category.id}`);
     const label = [
       name,
       ...(number !== null && state !== "locked" ? [renderNumber(number)] : []),
-      ...(state === "ready" ? [] : [this.unbuildableReason(unitType, state)]),
     ].join(", ");
 
     return html`
       <div
         class="flex flex-col items-center relative"
-        data-unit=${structureKey}
+        data-category=${category.id}
+        data-category-slot=${slot}
         @mouseenter=${(event: MouseEvent) => {
-          const item = event.currentTarget as HTMLElement;
-          this._hoveredUnitTooltip = {
-            unitType,
-            structureKey,
-            hotkey,
-            element: item,
+          this._hoveredCategory = {
+            slot,
+            element: event.currentTarget as HTMLElement,
           };
           this.requestUpdate();
         }}
         @mouseleave=${() => {
-          this._hoveredUnitTooltip = null;
+          this._hoveredCategory = null;
           this.requestUpdate();
-        }}
-        @pointerdown=${(event: PointerEvent) => {
-          this.startPeek(event, unitType, structureKey, hotkey);
-          this.armPlaceDrag(event, unitType);
         }}
       >
         <div
@@ -874,19 +955,14 @@ export class UnitDisplay extends LitElement implements Controller {
           }"
           role="button"
           aria-label=${label}
+          aria-expanded=${open}
           aria-pressed=${selected}
-          aria-disabled=${!selected && state !== "ready"}
           data-build-state=${state}
-          @click=${(event: Event) =>
-            this.onUnitClick(event, unitType, selected)}
-          @pointerenter=${(event: PointerEvent) =>
-            this.onUnitPointerEnter(event, unitType)}
-          @pointerleave=${(event: PointerEvent) =>
-            this.onUnitPointerLeave(event)}
+          @click=${() => this.toggleCategory(slot)}
         >
           <div
             class="${CONTENT} ${
-              hotkey || state === "locked"
+              hotkey || showLock
                 ? COLUMNS.two
                 : number === null
                   ? COLUMNS.one
@@ -894,19 +970,19 @@ export class UnitDisplay extends LitElement implements Controller {
             }"
           >
             <of-icon
-              name=${icon}
+              name=${category.icon}
               size="20"
               class="${ICON} ${ICON_STATE[state]} ${
                 hotkey
-                  ? `${ICON_KEYED} ${state === "locked" ? ICON_CROWDED : ""}`
-                  : KEYLESS[state === "locked" ? "locked" : "open"]
+                  ? `${ICON_KEYED} ${showLock ? ICON_CROWDED : ""}`
+                  : KEYLESS[showLock ? "locked" : "open"]
               }"
             ></of-icon>
             ${
               hotkey
                 ? html`<span
                     class="unit-display-hotkey ${HOTKEY} ${
-                      state === "locked" ? HOTKEY_LOCKED : ""
+                      showLock ? HOTKEY_LOCKED : ""
                     }"
                     >${compactKeyLabel(hotkey)}</span
                   >`
@@ -924,7 +1000,7 @@ export class UnitDisplay extends LitElement implements Controller {
                 : nothing
             }
             ${
-              state === "locked"
+              showLock
                 ? html`<of-icon
                     name="lock"
                     size="10"
@@ -939,14 +1015,208 @@ export class UnitDisplay extends LitElement implements Controller {
     `;
   }
 
+  /**
+   * The open category's units, in a column above its tile (left of it in
+   * the side column). Each row's number picks it from the keyboard.
+   */
+  private renderCategoryList(needs: BuildNeeds) {
+    const slot = this.openCategory();
+    if (slot === null) return nothing;
+    const category = BUILD_CATEGORIES[slot];
+    const tile = this.querySelector<HTMLElement>(
+      `[data-category-slot="${slot}"]`,
+    );
+    const root = this.querySelector<HTMLElement>(".unit-display-root");
+    // Placed from its tile, so the first render after the tile appears
+    // places it (see updated()).
+    if (category === undefined || tile === null || root === null) {
+      return nothing;
+    }
+    const tileBounds = tile.getBoundingClientRect();
+    const rootBounds = root.getBoundingClientRect();
+    const zoom = root.currentCSSZoom ?? 1;
+    let style: string;
+    let placement: string;
+    if (this.isSideBar()) {
+      const left = (tileBounds.left - rootBounds.left) / zoom - 6;
+      const top =
+        (tileBounds.top + tileBounds.height / 2 - rootBounds.top) / zoom;
+      style = `left: ${left}px; top: ${top}px;`;
+      placement = "-translate-x-full -translate-y-1/2";
+    } else {
+      const left =
+        (tileBounds.left + tileBounds.width / 2 - rootBounds.left) / zoom;
+      const top = (tileBounds.top - rootBounds.top) / zoom - 4;
+      style = `left: ${left}px; top: ${top}px;`;
+      placement = "-translate-x-1/2 -translate-y-full";
+    }
+    const units = this.listedUnits(slot);
+    return html`
+      <div
+        class="${LIST} ${placement}"
+        style=${style}
+        role="menu"
+        aria-label=${translateText(`build_menu.category.${category.id}`)}
+      >
+        <div class=${LIST_TITLE}>
+          ${translateText(`build_menu.category.${category.id}`)}
+        </div>
+        ${
+          units.length === 0
+            ? html`<div class=${ENTRY_EMPTY}>
+                ${translateText("build_menu.category_empty")}
+              </div>`
+            : units.map((type, index) =>
+                this.renderListEntry(type, index, needs),
+              )
+        }
+      </div>
+    `;
+  }
+
+  private renderListEntry(
+    unitType: PlayerBuildableUnitType,
+    index: number,
+    needs: BuildNeeds,
+  ) {
+    const look = UNIT_LOOK[unitType];
+    const structureKey = look.key;
+    const number = this.unitCount(unitType);
+    const hotkey = Platform.hasKeyboard ? String(BUILD_SLOT_DIGITS[index]) : "";
+    const selected = this.uiState.ghostStructure === unitType;
+    const state = this.buildState(unitType, needs);
+    const name = translateText("unit_type." + structureKey);
+    // The label stands in for what the row holds, so the count goes in it.
+    const label = [
+      name,
+      ...(number !== null && state !== "locked" ? [renderNumber(number)] : []),
+      ...(state === "ready" ? [] : [this.unbuildableReason(unitType, state)]),
+    ].join(", ");
+
+    return html`
+      <div
+        class="relative"
+        data-unit=${structureKey}
+        @mouseenter=${(event: MouseEvent) => {
+          this._hoveredUnitTooltip = {
+            unitType,
+            structureKey,
+            hotkey,
+            element: event.currentTarget as HTMLElement,
+          };
+          this.requestUpdate();
+        }}
+        @mouseleave=${() => {
+          this._hoveredUnitTooltip = null;
+          this.requestUpdate();
+        }}
+        @pointerdown=${(event: PointerEvent) => {
+          this.startPeek(event, unitType, structureKey, hotkey);
+          this.armPlaceDrag(event, unitType);
+        }}
+      >
+        <div
+          class="${ENTRY} ${TILE_SELECTION[selected ? "selected" : "idle"]}"
+          role="menuitem"
+          aria-label=${label}
+          aria-pressed=${selected}
+          aria-disabled=${!selected && state !== "ready"}
+          data-build-state=${state}
+          @click=${(event: Event) =>
+            this.onUnitClick(event, unitType, selected)}
+          @pointerenter=${(event: PointerEvent) =>
+            this.onUnitPointerEnter(event, unitType)}
+          @pointerleave=${(event: PointerEvent) =>
+            this.onUnitPointerLeave(event)}
+        >
+          ${
+            hotkey
+              ? html`<span class="unit-display-hotkey ${ENTRY_KEY}"
+                  >${hotkey}</span
+                >`
+              : nothing
+          }
+          <of-icon
+            name=${look.icon}
+            size="18"
+            class=${ICON_STATE[state]}
+          ></of-icon>
+          <span class="${ENTRY_NAME} ${ICON_STATE[state]}">${name}</span>
+          ${
+            number !== null && state !== "locked"
+              ? html`<span
+                  data-unit-count
+                  class="${ENTRY_COUNT} ${number === 0 ? COUNT_EMPTY : ""}"
+                  >${renderNumber(number)}</span
+                >`
+              : nothing
+          }
+          ${
+            state === "locked"
+              ? html`<of-icon
+                  name="lock"
+                  size="10"
+                  data-unit-lock
+                  class="text-white/60"
+                ></of-icon>`
+              : html`<span
+                  class="flex items-center gap-0.5 text-xs leading-none ${DETAILS_PRICE[state]}"
+                  ><of-icon name="gold" size="11"></of-icon>${renderNumber(
+                    this.cost(unitType),
+                  )}</span
+                >`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  /** A category tile's name, above it (left of it in the side column). */
+  private renderCategoryTooltip() {
+    const hovered = this._hoveredCategory;
+    if (hovered === null || !hovered.element.isConnected) return nothing;
+    // Its list says the same, and the tooltip would sit on it.
+    if (this.openCategory() === hovered.slot) return nothing;
+    if (this._hoveredUnitTooltip !== null || this._peekedUnitTooltip !== null)
+      return nothing;
+    const category = BUILD_CATEGORIES[hovered.slot];
+    const root = this.querySelector<HTMLElement>(".unit-display-root");
+    const itemBounds = hovered.element.getBoundingClientRect();
+    const rootBounds = root?.getBoundingClientRect();
+    const zoom = root?.currentCSSZoom ?? 1;
+    let style: string;
+    let placement: string;
+    if (this.isSideBar()) {
+      const left = (itemBounds.left - (rootBounds?.left ?? 0)) / zoom - 6;
+      const top =
+        (itemBounds.top + itemBounds.height / 2 - (rootBounds?.top ?? 0)) /
+        zoom;
+      style = `left: ${left}px; top: ${top}px;`;
+      placement = "-translate-x-full -translate-y-1/2";
+    } else {
+      const left =
+        (itemBounds.left + itemBounds.width / 2 - (rootBounds?.left ?? 0)) /
+        zoom;
+      const top = (itemBounds.top - (rootBounds?.top ?? 0)) / zoom - 4;
+      style = `left: ${left}px; top: ${top}px;`;
+      placement = "-translate-x-1/2 -translate-y-full";
+    }
+    return html`
+      <div
+        class="unit-display-category-tooltip hidden pointer-fine:block absolute ${placement} w-max text-xs font-bold text-white hud-modal rounded-md px-2 py-1 z-[100] pointer-events-none"
+        style=${style}
+      >
+        ${translateText(`build_menu.category.${category.id}`)}
+      </div>
+    `;
+  }
+
   private onUnitClick(
     event: Event,
     unitType: PlayerBuildableUnitType,
     selected: boolean,
   ) {
-    const item = (event.currentTarget as HTMLElement).closest(
-      ".unit-display-grid > div",
-    );
+    const item = (event.currentTarget as HTMLElement).closest("[data-unit]");
     const fromTouch = this.isTouchClick(event, item);
     // A press that turned into a peek shows the details instead of
     // selecting the unit
@@ -957,8 +1227,11 @@ export class UnitDisplay extends LitElement implements Controller {
     }
     if (selected) {
       this.inputHandler.setGhostStructure(null, "GUIclick");
+      this.inputHandler.setBuildCategory(null);
     } else if (this.canBuild(unitType)) {
       this.inputHandler.setGhostStructure(unitType, "GUIclick");
+      // The pick stays armed until Escape; its list has done its job.
+      this.inputHandler.setBuildCategory(null);
       if (fromTouch) {
         this.eventBus?.emit(new TouchGhostPlacementSelectEvent());
         this.eventBus?.emit(
@@ -1025,6 +1298,15 @@ export class UnitDisplay extends LitElement implements Controller {
       placement =
         "-translate-x-full -translate-y-1/2 max-w-[min(16rem,100vw/var(--hud-zoom,1)_-_5rem)]";
       this._tooltipCenter = top;
+    } else if (tooltip.element.closest(".unit-display-list") !== null) {
+      // A row of the open list: to its right, so it covers no other row.
+      left = (itemBounds.right - (rootBounds?.left ?? 0)) / zoom + 6;
+      top =
+        (itemBounds.top + itemBounds.height / 2 - (rootBounds?.top ?? 0)) /
+        zoom;
+      placement =
+        "-translate-y-1/2 max-w-[min(16rem,100vw/var(--hud-zoom,1)_-_1rem)]";
+      this._tooltipCenter = null;
     } else {
       left =
         (itemBounds.left + itemBounds.width / 2 - (rootBounds?.left ?? 0)) /

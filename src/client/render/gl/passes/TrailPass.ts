@@ -28,6 +28,8 @@ export class TrailPass {
   private uTrailAlpha: WebGLUniformLocation;
   private uTime: WebGLUniformLocation;
   private uAltView: WebGLUniformLocation;
+  private uHideNukes: WebGLUniformLocation;
+  private hideNukes = false;
 
   private vao: WebGLVertexArrayObject;
   private trailTex: WebGLTexture;
@@ -92,6 +94,7 @@ export class TrailPass {
     this.uTrailAlpha = gl.getUniformLocation(this.program, "uTrailAlpha")!;
     this.uTime = gl.getUniformLocation(this.program, "uTime")!;
     this.uAltView = gl.getUniformLocation(this.program, "uAltView")!;
+    this.uHideNukes = gl.getUniformLocation(this.program, "uHideNukes")!;
 
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uTrailTex"), 0);
@@ -235,6 +238,14 @@ export class TrailPass {
   }
 
   /** Draw trail overlay. Blending must be enabled by caller. */
+  /**
+   * Over a globe, draw boat trails only: nukes fly arcs in the air and leave
+   * contrails (ContrailPass), and their tile trails would bend at face folds.
+   */
+  setHideNukeTrails(hide: boolean): void {
+    this.hideNukes = hide;
+  }
+
   draw(cameraMatrix: Float32Array): void {
     this.flushTexture();
     const gl = this.gl;
@@ -245,6 +256,7 @@ export class TrailPass {
     gl.uniform1f(this.uTrailAlpha, this.settings.mapOverlay.trailAlpha);
     gl.uniform1f(this.uTime, (performance.now() - this.startTime) / 1000);
     gl.uniform1i(this.uAltView, this.altView ? 1 : 0);
+    gl.uniform1i(this.uHideNukes, this.hideNukes ? 1 : 0);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.trailTex);

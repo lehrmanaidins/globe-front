@@ -18,8 +18,13 @@ import {
 
 export type StructureType = ScenarioStructure["type"];
 
-/** The types the tool places. */
-export type UnitPick = StructureType | UnitType.Warship;
+/**
+ * The types the tool places. Sea structures stand on water no nation owns,
+ * so they aren't placed here.
+ */
+export type UnitPick =
+  | Exclude<StructureType, UnitType.Hydrophone | UnitType.OilRig>
+  | UnitType.Warship;
 
 /** Why a click places nothing. */
 export type UnitProblem =
@@ -62,8 +67,13 @@ export function unitClick(
       type,
       tile,
       nation: doc.nations[owner - 1].id,
-      // A defense post has no levels.
-      level: type === UnitType.DefensePost ? 1 : level,
+      // Defense posts, radars and launch complexes have no levels.
+      level:
+        type === UnitType.DefensePost ||
+        type === UnitType.Radar ||
+        type === UnitType.LaunchComplex
+          ? 1
+          : level,
     },
   };
 }

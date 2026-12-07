@@ -124,6 +124,10 @@ export interface UnitState {
   samUpgradeStartRange: number | null;
   samUpgradeTargetLevel: number | null;
   samUpgradeDuration: number | null;
+  /** SAM launchers: the owner's radars feeding it (range factor). */
+  radarLinks: number;
+  /** Hidden units (submarines) given away by firing, seen by everyone. */
+  revealed: boolean;
 }
 
 /** Minimal dead-unit data needed by the FX pass. */

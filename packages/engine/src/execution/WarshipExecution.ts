@@ -33,6 +33,7 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { ShellExecution } from "./ShellExecution";
+import { canSee } from "./SubmarineExecution";
 
 export class WarshipExecution implements Execution {
   private random: PseudoRandom;
@@ -134,8 +135,9 @@ export class WarshipExecution implements Execution {
       return;
     }
 
-    // Priority 2: Fight enemy warship if in range
-    if (this.warship.targetUnit()?.type() === UnitType.Warship) {
+    // Priority 2: Fight enemy warship (or a detected submarine) if in range
+    const targetType = this.warship.targetUnit()?.type();
+    if (targetType === UnitType.Warship || targetType === UnitType.Submarine) {
       this.shootTarget();
       this.patrol();
       return;
@@ -247,12 +249,21 @@ export class WarshipExecution implements Execution {
   }
 
   private findRetreatAggroTarget(): Unit | undefined {
-    return this.findBestTarget([UnitType.TransportShip, UnitType.Warship]);
+    return this.findBestTarget([
+      UnitType.TransportShip,
+      UnitType.Warship,
+      UnitType.Submarine,
+    ]);
   }
 
   private findTargetUnit(): Unit | undefined {
     return this.findBestTarget(
-      [UnitType.TransportShip, UnitType.Warship, UnitType.TradeShip],
+      [
+        UnitType.TransportShip,
+        UnitType.Warship,
+        UnitType.Submarine,
+        UnitType.TradeShip,
+      ],
       true,
     );
   }
@@ -296,7 +307,9 @@ export class WarshipExecution implements Execution {
         !owner.canAttackPlayer(unit.owner(), true) ||
         this.alreadySentShell.has(unit) ||
         (unit.type() === UnitType.Warship &&
-          unit.warshipState().state === "docked")
+          unit.warshipState().state === "docked") ||
+        // A submarine is fair game only once our side can see it.
+        (unit.type() === UnitType.Submarine && !canSee(mg, owner, unit))
       ) {
         continue;
       }
@@ -337,7 +350,11 @@ export class WarshipExecution implements Execution {
       }
 
       const typePriority =
-        type === UnitType.TransportShip ? 0 : type === UnitType.Warship ? 1 : 2;
+        type === UnitType.TransportShip
+          ? 0
+          : type === UnitType.Warship || type === UnitType.Submarine
+            ? 1
+            : 2;
 
       if (
         bestUnit === undefined ||

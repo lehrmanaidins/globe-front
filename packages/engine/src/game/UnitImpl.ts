@@ -63,6 +63,10 @@ export class UnitImpl implements Unit {
   // Nuke only
   private _deletionAt: number | null = null;
   private _samLauncherState: SamLauncherState | undefined;
+  private _radarLinks = 0;
+  private _revealedUntil = 0;
+  // Aircraft a SAM has fired on; nukes keep theirs in _nukeState.
+  private _targetedBySam = false;
 
   constructor(
     private _type: UnitType,
@@ -122,6 +126,12 @@ export class UnitImpl implements Unit {
       case UnitType.MissileSilo:
       case UnitType.DefensePost:
       case UnitType.SAMLauncher:
+      case UnitType.Radar:
+      case UnitType.Hydrophone:
+      case UnitType.OilRig:
+      case UnitType.Submarine:
+      case UnitType.LaunchComplex:
+      case UnitType.Airport:
       case UnitType.City:
       case UnitType.Factory:
         this.mg.stats().unitBuild(_owner, this._type);
@@ -196,6 +206,8 @@ export class UnitImpl implements Unit {
       targetTile: this.targetTile() ?? undefined,
       missileTimerQueue: this._missileTimerQueue,
       level: this.level(),
+      radarLinks: this._radarLinks,
+      revealed: this.isRevealed() ? true : undefined,
       hasTrainStation: this._hasTrainStation,
       trainType: this._trainType,
       loaded: this._loaded,
@@ -256,6 +268,12 @@ export class UnitImpl implements Unit {
       case UnitType.MissileSilo:
       case UnitType.DefensePost:
       case UnitType.SAMLauncher:
+      case UnitType.Radar:
+      case UnitType.Hydrophone:
+      case UnitType.OilRig:
+      case UnitType.Submarine:
+      case UnitType.LaunchComplex:
+      case UnitType.Airport:
       case UnitType.City:
       case UnitType.Factory:
         this.mg.stats().unitCapture(newOwner, this._type);
@@ -389,6 +407,12 @@ export class UnitImpl implements Unit {
         case UnitType.MissileSilo:
         case UnitType.Port:
         case UnitType.SAMLauncher:
+        case UnitType.Radar:
+        case UnitType.Hydrophone:
+        case UnitType.OilRig:
+        case UnitType.Submarine:
+        case UnitType.LaunchComplex:
+        case UnitType.Airport:
         case UnitType.Warship:
         case UnitType.Factory:
           this.mg.stats().unitDestroy(destroyer, this._type);
@@ -583,6 +607,26 @@ export class UnitImpl implements Unit {
     return this._samLauncherState;
   }
 
+  radarLinks(): number {
+    return this._radarLinks;
+  }
+
+  revealUntil(tick: number): void {
+    const was = this.isRevealed();
+    this._revealedUntil = Math.max(this._revealedUntil, tick);
+    if (this.isRevealed() !== was) this.mg.addUpdate(this.toUpdate());
+  }
+
+  isRevealed(): boolean {
+    return this.mg.ticks() < this._revealedUntil;
+  }
+
+  setRadarLinks(links: number): void {
+    if (links === this._radarLinks) return;
+    this._radarLinks = links;
+    this.mg.addUpdate(this.toUpdate());
+  }
+
   reloadMissile(): void {
     this._missileTimerQueue.shift();
     this.mg.addUpdate(this.toUpdate());
@@ -625,11 +669,15 @@ export class UnitImpl implements Unit {
   }
 
   setTargetedBySAM(targeted: boolean): void {
-    this._nukeState!.targetedBySam = targeted;
+    if (this._nukeState === undefined) {
+      this._targetedBySam = targeted;
+      return;
+    }
+    this._nukeState.targetedBySam = targeted;
   }
 
   targetedBySAM(): boolean {
-    return this._nukeState!.targetedBySam;
+    return this._nukeState?.targetedBySam ?? this._targetedBySam;
   }
 
   setReachedTarget(): void {
@@ -745,7 +793,9 @@ export class UnitImpl implements Unit {
   increaseLevel(): void {
     if (this._type === UnitType.SAMLauncher) {
       const currentTick = this.mg.ticks();
-      const currentRange = this.mg.config().dynamicSamRange(this, currentTick);
+      const currentRange = this.mg
+        .config()
+        .dynamicSamLevelRange(this, currentTick);
       this._samLauncherState = {
         upgradeStartTick: currentTick,
         startRange: currentRange,
@@ -861,6 +911,9 @@ export class UnitImpl implements Unit {
       missileTimerQueue: [...this._missileTimerQueue],
       hasTrainStation: this._hasTrainStation,
       level: this._level,
+      radarLinks: this._radarLinks,
+      revealedUntil: this._revealedUntil,
+      targetedBySam: this._targetedBySam,
       targetable: this._targetable,
       loaded: this._loaded ?? null,
       trainType: this._trainType ?? null,
@@ -913,6 +966,9 @@ export class UnitImpl implements Unit {
     this._missileTimerQueue = [...s.missileTimerQueue];
     this._hasTrainStation = s.hasTrainStation;
     this._level = s.level;
+    this._radarLinks = s.radarLinks ?? 0;
+    this._revealedUntil = s.revealedUntil ?? 0;
+    this._targetedBySam = s.targetedBySam ?? false;
     this._targetable = s.targetable;
     this._loaded = s.loaded ?? undefined;
     this._trainType = s.trainType ?? undefined;
@@ -969,6 +1025,10 @@ export const UnitSnapshot = snapshotType({
     missileTimerQueue: z.array(zInt()),
     hasTrainStation: z.boolean(),
     level: zInt(),
+    // Missing from snapshots made before radars existed.
+    radarLinks: zInt().optional(),
+    revealedUntil: zInt().optional(),
+    targetedBySam: z.boolean().optional(),
     targetable: z.boolean(),
     loaded: z.boolean().nullable(),
     trainType: z.enum(TrainType).nullable(),

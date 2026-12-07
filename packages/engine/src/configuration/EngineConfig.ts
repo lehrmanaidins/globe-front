@@ -386,6 +386,11 @@ export class EngineConfig extends Config {
           (numUnits: number) => Math.min(3_000_000, (numUnits + 1) * 1_500_000),
           UnitType.SAMLauncher,
         );
+      case UnitType.Radar:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(1_000_000, (numUnits + 1) * 250_000),
+          UnitType.Radar,
+        );
       case UnitType.City:
         return this.costWrapper(
           (numUnits: number) => Math.min(1_000_000, pow2(numUnits) * 125_000),
@@ -397,6 +402,40 @@ export class EngineConfig extends Config {
           UnitType.Factory,
           UnitType.Port,
         );
+      case UnitType.Hydrophone:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(600_000, (numUnits + 1) * 150_000),
+          UnitType.Hydrophone,
+        );
+      case UnitType.OilRig:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(2_000_000, (numUnits + 1) * 500_000),
+          UnitType.OilRig,
+        );
+      case UnitType.Submarine:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(1_500_000, (numUnits + 1) * 400_000),
+          UnitType.Submarine,
+        );
+      case UnitType.LaunchComplex:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(6_000_000, (numUnits + 1) * 3_000_000),
+          UnitType.LaunchComplex,
+        );
+      case UnitType.Satellite:
+        return this.costWrapper(() => 2_000_000, UnitType.Satellite);
+      case UnitType.RodFromGod:
+        return this.costWrapper(() => 1_500_000, UnitType.RodFromGod);
+      case UnitType.Airport:
+        return this.costWrapper(
+          (numUnits: number) => Math.min(2_000_000, pow2(numUnits) * 500_000),
+          UnitType.Airport,
+        );
+      case UnitType.Bomber:
+        return this.costWrapper(() => 500_000, UnitType.Bomber);
+      case UnitType.Paratrooper:
+        return this.costWrapper(() => 250_000, UnitType.Paratrooper);
+      case UnitType.TradePlane:
       case UnitType.TransportShip:
       case UnitType.Shell:
       case UnitType.SAMMissile:
@@ -712,7 +751,17 @@ export class EngineConfig extends Config {
     return Math.floor(this.SAMCooldown() / 2);
   }
 
+  /** A SAM's range at a tick: its level range, extended by its radars. */
   dynamicSamRange(sam: Unit, currentTick: number): number {
+    return (
+      (this.dynamicSamLevelRange(sam, currentTick) *
+        this.samRadarPct(sam.radarLinks())) /
+      100
+    );
+  }
+
+  /** samRange of the SAM's level, eased across an upgrade; no radar factor. */
+  dynamicSamLevelRange(sam: Unit, currentTick: number): number {
     const state = sam.samLauncherState();
     if (state === undefined || state.upgradeStartTick === undefined) {
       return this.samRange(sam.level());

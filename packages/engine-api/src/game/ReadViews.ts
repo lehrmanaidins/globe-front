@@ -37,6 +37,8 @@ export interface UnitLike {
   isActive(): boolean;
   isUnderConstruction(): boolean;
   level(): number;
+  /** A hidden unit everyone sees for now (a submarine that just fired). */
+  isRevealed(): boolean;
 }
 
 export interface GameLike extends GameMap {

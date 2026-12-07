@@ -515,6 +515,8 @@ export const BuildUnitIntentSchema = z.object({
   tile: zb.uint(),
   rocketDirectionUp: z.boolean().optional(),
   amount: zb.uint({ min: 1, max: MAX_UPGRADE_AMOUNT }).optional(),
+  // Paratroopers: how many troops the plane carries.
+  troops: zb.float({ min: 0 }).optional(),
 });
 
 export const UpgradeStructureIntentSchema = z.object({

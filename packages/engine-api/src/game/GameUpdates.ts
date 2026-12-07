@@ -36,7 +36,7 @@ export interface GameUpdateViewData {
    */
   packedMotionPlans?: Uint32Array;
   /**
-   * Packed unit updates (stride of 21 floats per unit, see UNIT_UPDATE_STRIDE).
+   * Packed unit updates (stride of 22 floats per unit, see UNIT_UPDATE_STRIDE).
    */
   packedUnitUpdates?: Float64Array;
   /**
@@ -221,6 +221,10 @@ export interface UnitUpdate {
   trainType?: TrainType; // Only for trains
   loaded?: boolean; // Only for trains
   samUpgrade?: SamLauncherState;
+  // SAM launchers: how many of the owner's radars feed this SAM.
+  radarLinks?: number;
+  // Hidden units (submarines): shown to everyone for now, e.g. after firing.
+  revealed?: boolean;
 }
 
 export interface AttackUpdate {

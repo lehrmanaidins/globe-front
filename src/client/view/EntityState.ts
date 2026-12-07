@@ -74,6 +74,8 @@ export function unitStateFromUpdate(u: UnitUpdate): UnitState {
     samUpgradeStartRange: u.samUpgrade?.startRange ?? null,
     samUpgradeTargetLevel: u.samUpgrade?.targetLevel ?? null,
     samUpgradeDuration: u.samUpgrade?.duration ?? null,
+    radarLinks: u.radarLinks ?? 0,
+    revealed: u.revealed ?? false,
   };
 }
 
@@ -107,6 +109,8 @@ export function applyUnitUpdateInPlace(target: UnitState, u: UnitUpdate): void {
   target.samUpgradeStartRange = u.samUpgrade?.startRange ?? null;
   target.samUpgradeTargetLevel = u.samUpgrade?.targetLevel ?? null;
   target.samUpgradeDuration = u.samUpgrade?.duration ?? null;
+  target.radarLinks = u.radarLinks ?? 0;
+  target.revealed = u.revealed ?? false;
 }
 
 function gamePlayerTypeToEnum(t: PlayerType): PlayerTypeEnum {

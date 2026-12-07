@@ -5,6 +5,7 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import {
+  zFinite,
   zInt,
   zPlayerRef,
   zRef,
@@ -18,14 +19,19 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { AirportExecution, AirStrikeExecution } from "./AirExecutions";
 import { CityExecution } from "./CityExecution";
 import { DefensePostExecution } from "./DefensePostExecution";
 import { FactoryExecution } from "./FactoryExecution";
 import { MirvExecution } from "./MIRVExecution";
 import { MissileSiloExecution } from "./MissileSiloExecution";
 import { NukeExecution } from "./NukeExecution";
+import { LaunchComplexExecution, OrbitalExecution } from "./OrbitalExecution";
 import { PortExecution } from "./PortExecution";
+import { RadarExecution } from "./RadarExecution";
 import { SAMLauncherExecution } from "./SAMLauncherExecution";
+import { HydrophoneExecution, OilRigExecution } from "./SeaStructureExecutions";
+import { SubmarineExecution } from "./SubmarineExecution";
 import { WarshipExecution } from "./WarshipExecution";
 
 /**
@@ -43,6 +49,16 @@ export function structureExecution(structure: Unit): Execution {
       return new DefensePostExecution(structure);
     case UnitType.SAMLauncher:
       return new SAMLauncherExecution(structure.owner(), null, structure);
+    case UnitType.Radar:
+      return new RadarExecution(structure);
+    case UnitType.Hydrophone:
+      return new HydrophoneExecution(structure);
+    case UnitType.OilRig:
+      return new OilRigExecution(structure);
+    case UnitType.LaunchComplex:
+      return new LaunchComplexExecution(structure);
+    case UnitType.Airport:
+      return new AirportExecution(structure);
     case UnitType.City:
       return new CityExecution(structure);
     case UnitType.Factory:
@@ -65,6 +81,8 @@ export class ConstructionExecution implements Execution {
     private tile: TileRef,
     private rocketDirectionUp?: boolean,
     private amount?: number,
+    /** Troops a paratrooper plane carries (intent data, checked at take-off). */
+    private troops?: number,
   ) {}
 
   init(mg: Game, ticks: number): void {
@@ -172,10 +190,37 @@ export class ConstructionExecution implements Execution {
           new WarshipExecution({ owner: player, patrolTile: this.tile }),
         );
         break;
+      case UnitType.Submarine:
+        this.mg.addExecution(
+          new SubmarineExecution({ owner: player, patrolTile: this.tile }),
+        );
+        break;
+      case UnitType.Satellite:
+      case UnitType.RodFromGod:
+        this.mg.addExecution(
+          new OrbitalExecution(player, this.constructionType, this.tile),
+        );
+        break;
+      case UnitType.Bomber:
+      case UnitType.Paratrooper:
+        this.mg.addExecution(
+          new AirStrikeExecution(
+            player,
+            this.constructionType,
+            this.tile,
+            this.troops,
+          ),
+        );
+        break;
       case UnitType.Port:
       case UnitType.MissileSilo:
       case UnitType.DefensePost:
       case UnitType.SAMLauncher:
+      case UnitType.Radar:
+      case UnitType.Hydrophone:
+      case UnitType.OilRig:
+      case UnitType.LaunchComplex:
+      case UnitType.Airport:
       case UnitType.City:
       case UnitType.Factory:
         this.mg.addExecution(structureExecution(this.structure!));
@@ -194,6 +239,11 @@ export class ConstructionExecution implements Execution {
       case UnitType.MissileSilo:
       case UnitType.DefensePost:
       case UnitType.SAMLauncher:
+      case UnitType.Radar:
+      case UnitType.Hydrophone:
+      case UnitType.OilRig:
+      case UnitType.LaunchComplex:
+      case UnitType.Airport:
       case UnitType.City:
       case UnitType.Factory:
         return true;
@@ -219,6 +269,7 @@ export class ConstructionExecution implements Execution {
       tile: this.tile,
       rocketDirectionUp: this.rocketDirectionUp,
       amount: this.amount,
+      troops: this.troops,
       structure: w.unitOrNull(this.structure),
       ticksUntilComplete: this.ticksUntilComplete,
     });
@@ -232,6 +283,7 @@ export class ConstructionExecution implements Execution {
     this.tile = s.tile;
     this.rocketDirectionUp = s.rocketDirectionUp;
     this.amount = s.amount;
+    this.troops = s.troops;
     this.structure = r.unitOrNull(s.structure);
     this.ticksUntilComplete = s.ticksUntilComplete as Tick;
   }
@@ -247,6 +299,7 @@ const ConstructionStateSchema = z.object({
   rocketDirectionUp: z.boolean().optional(),
   // As BuildUnitIntentSchema bounds it: a bomb build launches this many.
   amount: zInt().min(1).max(MAX_UPGRADE_AMOUNT).optional(),
+  troops: zFinite().min(0).optional(),
   structure: zRef().nullable(),
   // Unset until a structure with a build time is placed.
   ticksUntilComplete: zInt().optional(),

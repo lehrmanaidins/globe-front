@@ -12,6 +12,9 @@ uniform float uRingScreenPx;
 
 out vec2  vLocalPos;
 flat out float vAlpha;
+out float vGlobeVis;
+
+#include "globe-place"
 
 void main() {
   vec2 center = vec2(aInstData.x + 0.5, aInstData.y + 0.5);
@@ -20,8 +23,10 @@ void main() {
   float worldRadius = uRingScreenPx * uTilesPerPx;
   vec2 worldPos = center + (aPos - 0.5) * worldRadius * 2.0;
 
-  vec3 clip = uCamera * vec3(worldPos, 1.0);
-  gl_Position = vec4(clip.xy, 0.0, 1.0);
+  // On a globe: draped over the sphere around the target, so it stays round
+  // and whole across cube face edges.
+  gl_Position = mapGround(uCamera, center, worldPos - center);
+  vGlobeVis = mapGroundVisibility(center, worldPos - center);
 
   vLocalPos = (aPos - 0.5) * 2.0;
 }

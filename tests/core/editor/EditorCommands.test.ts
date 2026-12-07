@@ -292,7 +292,7 @@ describe("editor commands", () => {
     });
     const [sam] = game.units(UnitType.SAMLauncher);
     expect(sam.level()).toBe(3);
-    expect(game.config().dynamicSamRange(sam, game.ticks())).toBe(
+    expect(game.config().dynamicSamLevelRange(sam, game.ticks())).toBe(
       game.config().samRange(3),
     );
     const [silo] = game.units(UnitType.MissileSilo);

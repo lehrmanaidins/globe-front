@@ -4,7 +4,6 @@ import { describe, expect, test, vi } from "vitest";
 import {
   BuildPreviewController,
   samThreatensNukePreview,
-  shouldPreserveGhostAfterBuild,
 } from "../../../src/client/controllers/BuildPreviewController";
 import {
   ConfirmGhostStructureEvent,
@@ -17,35 +16,6 @@ import {
   ToggleStructureEvent,
 } from "../../../src/client/InputHandler";
 import { BuildUnitIntentEvent } from "../../../src/client/Transport";
-
-describe("BuildPreviewController ghost preservation (locked nuke / Enter confirm)", () => {
-  describe("shouldPreserveGhostAfterBuild", () => {
-    test("returns true for AtomBomb so ghost is not cleared after placement", () => {
-      expect(shouldPreserveGhostAfterBuild(UnitType.AtomBomb)).toBe(true);
-    });
-
-    test("returns true for HydrogenBomb so ghost is not cleared after placement", () => {
-      expect(shouldPreserveGhostAfterBuild(UnitType.HydrogenBomb)).toBe(true);
-    });
-
-    test("returns false for City so ghost is cleared after placement", () => {
-      expect(shouldPreserveGhostAfterBuild(UnitType.City)).toBe(false);
-    });
-
-    test("returns false for Factory so ghost is cleared after placement", () => {
-      expect(shouldPreserveGhostAfterBuild(UnitType.Factory)).toBe(false);
-    });
-
-    test("returns false for other buildable types (Port, DefensePost, MissileSilo, SAMLauncher, Warship, MIRV)", () => {
-      expect(shouldPreserveGhostAfterBuild(UnitType.Port)).toBe(false);
-      expect(shouldPreserveGhostAfterBuild(UnitType.DefensePost)).toBe(false);
-      expect(shouldPreserveGhostAfterBuild(UnitType.MissileSilo)).toBe(false);
-      expect(shouldPreserveGhostAfterBuild(UnitType.SAMLauncher)).toBe(false);
-      expect(shouldPreserveGhostAfterBuild(UnitType.Warship)).toBe(false);
-      expect(shouldPreserveGhostAfterBuild(UnitType.MIRV)).toBe(false);
-    });
-  });
-});
 
 describe("samThreatensNukePreview (nuke trajectory threat set, #4226)", () => {
   const teammates = new Set([7, 8]);
@@ -574,6 +544,8 @@ describe("BuildPreviewController idle diffing optimization", () => {
       },
       config: () => ({
         samRange: (_lvl: number) => 10,
+        samRangeWithRadars: (_lvl: number, radars: number) =>
+          radars > 0 ? 10 : 0,
         nukeMagnitudes: (_type: UnitType) => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
@@ -734,6 +706,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       owner: () => ({ smallID: () => 99 }),
       tile: () => 50,
       level: () => 1,
+      radarLinks: () => 1,
     });
     (controller as any).updateNukeTrajectoryPreview(101);
     const traj4 = (controller as any).nukeTrajectoryStatic;
@@ -885,6 +858,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       owner: () => ({ smallID: () => 42 }),
       tile: () => 25,
       level: () => 1,
+      radarLinks: () => 1,
     });
     (controller as any).updateNukeTrajectoryPreview(100);
 
@@ -2511,6 +2485,44 @@ describe("BuildPreviewController touch preview", () => {
 
     expect(c.ghostUnit).toBeNull();
     expect(uiState.ghostStructure).toBeNull();
+  });
+
+  test.each([UnitType.City, UnitType.Warship, UnitType.MIRV])(
+    "a %s pick stays armed after it builds, until Escape",
+    (type) => {
+      const { controller, uiState, builds } = makeController(type);
+      const c = controller as any;
+      const unit = {
+        type,
+        canBuild: 42,
+        canUpgrade: false,
+        cost: 1n,
+        overlappingRailroads: [],
+        ghostRailPaths: [],
+      };
+      c.createStructure(43, false, unit);
+      expect(builds).toHaveLength(1);
+      expect(uiState.ghostStructure).toBe(type);
+
+      // A touch drag from the bar ends with its one placement.
+      c.createStructure(44, false, unit, true);
+      expect(builds).toHaveLength(2);
+      expect(uiState.ghostStructure).toBeNull();
+    },
+  );
+
+  test("an upgrade keeps the pick armed too", () => {
+    const { controller, uiState } = makeController(UnitType.City);
+    const c = controller as any;
+    c.createStructure(43, false, {
+      type: UnitType.City,
+      canBuild: false,
+      canUpgrade: 7,
+      cost: 1n,
+      overlappingRailroads: [],
+      ghostRailPaths: [],
+    });
+    expect(uiState.ghostStructure).toBe(UnitType.City);
   });
 
   test("a nuke ghost picked without a silo stays to preview its radius", () => {

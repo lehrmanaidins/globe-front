@@ -158,24 +158,30 @@ export class SoundEffectController implements Controller {
         this.emit("mirv-launch");
         break;
       case UnitType.Warship:
+      case UnitType.Submarine:
         if (unit.owner() === myPlayer) this.emit("build-warship");
         break;
       case UnitType.City:
         if (unit.owner() === myPlayer) this.emit("build-city");
         break;
       case UnitType.Port:
+      case UnitType.Hydrophone:
+      case UnitType.OilRig:
         if (unit.owner() === myPlayer) this.emit("build-port");
         break;
       case UnitType.DefensePost:
+      case UnitType.Radar:
         if (unit.owner() === myPlayer) this.emit("build-defense-post");
         break;
       case UnitType.SAMLauncher:
         if (unit.owner() === myPlayer) this.emit("sam-built");
         break;
       case UnitType.MissileSilo:
+      case UnitType.LaunchComplex:
         if (unit.owner() === myPlayer) this.emit("silo-built");
         break;
       case UnitType.Factory:
+      case UnitType.Airport:
         if (unit.owner() === myPlayer) this.emit("build-factory");
         break;
       case UnitType.TransportShip:

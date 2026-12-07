@@ -29,6 +29,12 @@
  * viewport before screen draws.
  */
 
+import { CUBE_FACES } from "@openfront/engine-lib/game/CubeTopology";
+import {
+  type CubeProjection,
+  faceOfDir,
+  type Vec3,
+} from "../../../globe/CubeGlobe";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
 import coverageFragSrc from "../shaders/defense-coverage/defense-coverage.frag.glsl?raw";
@@ -36,8 +42,105 @@ import coverageVertSrc from "../shaders/defense-coverage/defense-coverage.vert.g
 import { createProgram, createTexture2D, shaderSrc } from "../utils/GlUtils";
 import { TILE_DEFINES } from "../utils/TileCodec";
 
-/** Per-instance data (3 floats): tileX, tileY, ownerID. */
-const FLOATS_PER_INSTANCE = 3;
+/**
+ * Per-instance data (11 floats): tileX, tileY, ownerID; the tile box the quad
+ * covers (minX, minY, maxX, maxY); the post's direction on the globe (xyz)
+ * and the cube face the box lies on (-1 on a flat map).
+ */
+export const FLOATS_PER_INSTANCE = 11;
+
+/** Angles sampled around each ring when finding the faces a circle reaches. */
+const RING_SAMPLES = 72;
+
+/**
+ * The stamp quads for a set of posts. On a flat map: one box per post,
+ * range + 1 tiles each way. On a globe the circle is round on the sphere, so
+ * it can spill over a face edge (or a corner) onto neighbouring faces, which
+ * sit elsewhere in the atlas: one box per face it reaches, found by sampling
+ * points inside the circle and taking each face's bounding box of them.
+ */
+export function defenseCoverageInstances(
+  posts: readonly { x: number; y: number; ownerID: number }[],
+  range: number,
+  proj: CubeProjection | null,
+): { data: Float32Array; count: number } {
+  const out: number[] = [];
+  const pad = range + 1;
+  for (const p of posts) {
+    if (proj === null) {
+      out.push(p.x, p.y, p.ownerID);
+      out.push(p.x - pad, p.y - pad, p.x + pad, p.y + pad);
+      out.push(0, 0, 0, -1);
+      continue;
+    }
+    const c = proj.tileToVec(p.x + 0.5, p.y + 0.5);
+    if (c === null) continue;
+    // Orthonormal tangent frame at the post.
+    const ref: Vec3 = Math.abs(c[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const e1 = normalize(cross(c, ref));
+    const e2 = cross(c, e1);
+    const boxes = new Map<number, [number, number, number, number]>();
+    const add = (q: Vec3) => {
+      const face = faceOfDir(q);
+      const t = proj.vecToTile(q, face);
+      const b = boxes.get(face);
+      if (b === undefined) boxes.set(face, [t.x, t.y, t.x, t.y]);
+      else {
+        b[0] = Math.min(b[0], t.x);
+        b[1] = Math.min(b[1], t.y);
+        b[2] = Math.max(b[2], t.x);
+        b[3] = Math.max(b[3], t.y);
+      }
+    };
+    add(c);
+    for (const frac of [0.35, 0.7, 1]) {
+      const ang = ((range + 1.5) * frac) / proj.tilesPerRadian;
+      const cs = Math.cos(ang);
+      const sn = Math.sin(ang);
+      for (let k = 0; k < RING_SAMPLES; k++) {
+        const a = (k / RING_SAMPLES) * 2 * Math.PI;
+        const ca = Math.cos(a) * sn;
+        const sa = Math.sin(a) * sn;
+        add([
+          cs * c[0] + ca * e1[0] + sa * e2[0],
+          cs * c[1] + ca * e1[1] + sa * e2[1],
+          cs * c[2] + ca * e1[2] + sa * e2[2],
+        ]);
+      }
+    }
+    const n = proj.n;
+    for (const [face, b] of boxes) {
+      const f = CUBE_FACES[face];
+      const x0 = f.cx * n;
+      const y0 = f.cy * n;
+      out.push(p.x, p.y, p.ownerID);
+      out.push(
+        Math.max(x0, Math.floor(b[0]) - 2),
+        Math.max(y0, Math.floor(b[1]) - 2),
+        Math.min(x0 + n, Math.ceil(b[2]) + 2),
+        Math.min(y0 + n, Math.ceil(b[3]) + 2),
+      );
+      out.push(c[0], c[1], c[2], face);
+    }
+  }
+  return {
+    data: new Float32Array(out),
+    count: out.length / FLOATS_PER_INSTANCE,
+  };
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalize(v: Vec3): Vec3 {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return [v[0] / l, v[1] / l, v[2] / l];
+}
 
 /**
  * Tile block size for incremental scissored re-stamping. ~2× the post diameter
@@ -56,6 +159,8 @@ export class DefenseCoveragePass {
   private program: WebGLProgram;
   private uMapSize: WebGLUniformLocation;
   private uRange: WebGLUniformLocation;
+  private proj: CubeProjection | null = null;
+  private posts: readonly { x: number; y: number; ownerID: number }[] = [];
 
   private coverageTex: WebGLTexture;
   private fbo: WebGLFramebuffer;
@@ -153,24 +258,65 @@ export class DefenseCoveragePass {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, instGlBuf);
     gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, FLOATS_PER_INSTANCE * 4, 0);
+    const stride = FLOATS_PER_INSTANCE * 4;
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 0);
     gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 3 * 4);
+    gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 7 * 4);
+    gl.vertexAttribDivisor(3, 1);
     gl.bindVertexArray(null);
   }
 
-  /** Replace the set of defense posts. No cap. */
-  updateDefensePosts(posts: { x: number; y: number; ownerID: number }[]): void {
-    this.count = posts.length;
-    this.instanceBuf.ensureCapacity(posts.length);
-    const f = this.instanceBuf.float32;
-    for (let i = 0; i < posts.length; i++) {
-      const p = posts[i];
-      const off = i * FLOATS_PER_INSTANCE;
-      f[off] = p.x;
-      f[off + 1] = p.y;
-      f[off + 2] = p.ownerID;
+  /**
+   * Measure ranges on the sphere of a globe map (null: flat). Sets the face
+   * uniforms once; they never change for a map.
+   */
+  setGlobe(proj: CubeProjection | null): void {
+    this.proj = proj;
+    if (proj !== null) {
+      const gl = this.gl;
+      const prog = this.program;
+      const u = (name: string) => gl.getUniformLocation(prog, name);
+      gl.useProgram(prog);
+      gl.uniform1f(u("uFaceSize"), proj.n);
+      gl.uniform1f(u("uTilesPerRadian"), proj.tilesPerRadian);
+      gl.uniform2fv(
+        u("uFaceCell"),
+        CUBE_FACES.flatMap((f) => [f.cx, f.cy]),
+      );
+      gl.uniform3fv(
+        u("uFaceC"),
+        CUBE_FACES.flatMap((f) => [...f.c]),
+      );
+      gl.uniform3fv(
+        u("uFaceR"),
+        CUBE_FACES.flatMap((f) => [...f.r]),
+      );
+      gl.uniform3fv(
+        u("uFaceD"),
+        CUBE_FACES.flatMap((f) => [...f.d]),
+      );
     }
-    if (posts.length > 0) {
+    this.updateDefensePosts(this.posts);
+  }
+
+  /** Replace the set of defense posts. No cap. */
+  updateDefensePosts(
+    posts: readonly { x: number; y: number; ownerID: number }[],
+  ): void {
+    this.posts = posts;
+    const { data, count } = defenseCoverageInstances(
+      posts,
+      this.settings.mapOverlay.defensePostRange,
+      this.proj,
+    );
+    this.count = count;
+    this.instanceBuf.ensureCapacity(count);
+    this.instanceBuf.float32.set(data);
+    if (count > 0) {
       const gl = this.gl;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuf.buffer);
       gl.bufferSubData(
@@ -178,7 +324,7 @@ export class DefenseCoveragePass {
         0,
         this.instanceBuf.float32,
         0,
-        posts.length * FLOATS_PER_INSTANCE,
+        count * FLOATS_PER_INSTANCE,
       );
     }
     // A post appearing/disappearing affects its whole circle (possibly several

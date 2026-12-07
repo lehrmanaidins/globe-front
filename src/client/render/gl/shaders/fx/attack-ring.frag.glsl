@@ -6,6 +6,7 @@ uniform float uRingWidth;   // line thickness in normalized coords
 
 in vec2  vLocalPos;
 flat in float vAlpha;
+in float vGlobeVis;
 
 out vec4 fragColor;
 
@@ -16,6 +17,7 @@ const float OUTER_DASHES = 2.0;
 const float PI = 3.14159265;
 
 void main() {
+  if (vGlobeVis < 0.0) discard;
   float dist = length(vLocalPos);
   float angle = atan(vLocalPos.y, vLocalPos.x);
 

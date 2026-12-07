@@ -1082,110 +1082,6 @@ describe("InputHandler AutoUpgrade", () => {
     });
   });
 
-  describe("Numpad number keys for build keybinds", () => {
-    beforeEach(() => {
-      inputHandler.destroy();
-      const uiState: UIState = {
-        attackRatio: 20,
-        ghostStructure: null,
-        rocketDirectionUp: true,
-      } as UIState;
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-    });
-
-    test("Numpad1 sets ghost structure to City when buildCity is Digit1", () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
-      );
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
-    });
-
-    test("Numpad5 sets ghost structure to MissileSilo when buildMissileSilo is Digit5", () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad5", key: "5" }),
-      );
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.MissileSilo);
-    });
-
-    test("Numpad0 sets ghost structure to MIRV when buildMIRV is Digit0", () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad0", key: "0" }),
-      );
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.MIRV);
-    });
-
-    test("sets the preview ghost when the player is dead", () => {
-      mockGameView.myPlayer = () =>
-        ({ isAlive: () => false }) as unknown as PlayerView;
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
-      );
-
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
-    });
-
-    test("sets the preview ghost for a spectator", () => {
-      mockGameView.myPlayer = () => null;
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
-      );
-
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
-    });
-
-    test("does not set ghost structure during the spawn phase", () => {
-      mockGameView.inSpawnPhase = () => true;
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
-      );
-
-      expect(inputHandler["uiState"].ghostStructure).toBeNull();
-    });
-  });
-
-  describe("Digit keys still set ghost structure when bound to Numpad", () => {
-    beforeEach(() => {
-      inputHandler.destroy();
-      testSettings.setKeybinds({
-        buildCity: "Numpad1",
-        buildMIRV: "Numpad0",
-      });
-      const uiState: UIState = {
-        attackRatio: 20,
-        ghostStructure: null,
-        rocketDirectionUp: true,
-      } as UIState;
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-    });
-    test("Digit1 sets ghost structure to City when buildCity is Numpad1", () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit1", key: "1" }),
-      );
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
-    });
-    test("Digit0 sets ghost structrue to MIRV when buildMIRV is Numpad0", () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit0", key: "0" }),
-      );
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.MIRV);
-    });
-  });
-
   describe("InputHandler keybind registry", () => {
     function makeHandler() {
       return new InputHandler(
@@ -1208,113 +1104,18 @@ describe("InputHandler AutoUpgrade", () => {
       expect(entries.length).toBe(2); // would have been 1 with the old Map
     });
   });
-  describe("Build keybind two-phase matching (exact code first, then digit/Numpad alias)", () => {
-    beforeEach(() => {
-      inputHandler.destroy();
-      const uiState: UIState = {
-        attackRatio: 20,
-        ghostStructure: null,
-        rocketDirectionUp: true,
-      } as UIState;
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-    });
-
-    test("exact code match wins: Digit1 sets City when buildCity=Digit1 and buildFactory=Numpad1", () => {
-      testSettings.setKeybinds({
-        buildCity: "Digit1",
-        buildFactory: "Numpad1",
-      });
-      inputHandler.destroy();
-      const uiState: UIState = {
-        attackRatio: 20,
-        ghostStructure: null,
-        rocketDirectionUp: true,
-      } as UIState;
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit1", key: "1" }),
-      );
-
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
-    });
-
-    test("exact code match wins: Numpad1 sets Factory when buildCity=Digit1 and buildFactory=Numpad1", () => {
-      testSettings.setKeybinds({
-        buildCity: "Digit1",
-        buildFactory: "Numpad1",
-      });
-      inputHandler.destroy();
-      const uiState: UIState = {
-        attackRatio: 20,
-        ghostStructure: null,
-        rocketDirectionUp: true,
-      } as UIState;
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
-      );
-
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.Factory);
-    });
-
-    test("digit alias used when no exact match: Numpad1 sets City when only buildCity=Digit1", () => {
-      testSettings.setKeybinds({ buildCity: "Digit1" });
-      inputHandler.destroy();
-      const uiState: UIState = {
-        attackRatio: 20,
-        ghostStructure: null,
-        rocketDirectionUp: true,
-      } as UIState;
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", key: "1" }),
-      );
-
-      expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.City);
-    });
-  });
-
-  describe("Shift+ keybind support", () => {
+  describe("category build keys", () => {
     let uiState: UIState;
 
-    beforeEach(() => {
+    function start(keybinds: Record<string, string> = {}) {
       inputHandler.destroy();
+      testSettings.setKeybinds(keybinds);
       uiState = {
         attackRatio: 20,
         ghostStructure: null,
         rocketDirectionUp: true,
+        upgradeMultiplier: 1,
       } as UIState;
-    });
-
-    test("Shift+Digit1 sets City when buildCity is bound to Shift+Digit1", () => {
-      testSettings.setKeybinds({ buildCity: "Shift+Digit1" });
       inputHandler = new InputHandler(
         mockGameView,
         uiState,
@@ -1322,114 +1123,129 @@ describe("InputHandler AutoUpgrade", () => {
         eventBus,
       );
       inputHandler.initialize();
+    }
 
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit1", shiftKey: true }),
-      );
+    function press(code: string, shiftKey = false) {
+      window.dispatchEvent(new KeyboardEvent("keyup", { code, shiftKey }));
+    }
 
-      expect(uiState.ghostStructure).toBe(UnitType.City);
+    afterEach(() => {
+      new UserSettings().removeCached(KEYBINDS_KEY, false);
     });
 
-    test("plain Digit1 does NOT trigger buildCity when bound to Shift+Digit1", () => {
-      testSettings.setKeybinds({ buildCity: "Shift+Digit1" });
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
+    test("a category key opens its list, and a number picks from it", () => {
+      start();
+      press("Digit1");
+      expect(uiState.buildCategory).toBe(0);
+      expect(uiState.ghostStructure).toBeNull();
 
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit1", shiftKey: false }),
-      );
+      press("Digit2");
+      expect(uiState.ghostStructure).toBe(UnitType.Factory);
+      expect(uiState.buildCategory).toBeNull();
+    });
 
+    test("Numpad keys work for both steps", () => {
+      start();
+      press("Numpad7");
+      press("Numpad3");
+      expect(uiState.ghostStructure).toBe(UnitType.MIRV);
+    });
+
+    test("a number past the open list's end opens that category instead", () => {
+      start();
+      press("Digit2"); // coast: just the port
+      press("Digit6");
+      expect(uiState.buildCategory).toBe(5);
+      expect(uiState.ghostStructure).toBeNull();
+      press("Digit2");
+      expect(uiState.ghostStructure).toBe(UnitType.SAMLauncher);
+    });
+
+    test("8 and 9 open the space and air categories", () => {
+      start();
+      press("Digit8");
+      expect(uiState.buildCategory).toBe(7);
+      press("Digit9");
+      expect(uiState.buildCategory).toBe(8);
+    });
+
+    test("the open category's key closes its list", () => {
+      start();
+      press("Digit4");
+      expect(uiState.buildCategory).toBe(3);
+      press("Digit4");
+      expect(uiState.buildCategory).toBeNull();
+    });
+
+    test("the reserved key does nothing", () => {
+      start();
+      press("Digit0");
+      expect(uiState.buildCategory ?? null).toBeNull();
       expect(uiState.ghostStructure).toBeNull();
     });
 
-    test("Shift+KeyB triggers boatAttack when bound to Shift+KeyB", () => {
-      testSettings.setKeybinds({ boatAttack: "Shift+KeyB" });
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      const mockEmit = vi.spyOn(eventBus, "emit");
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "KeyB", shiftKey: true }),
-      );
-
-      const emittedTypes = mockEmit.mock.calls.map(
-        (call) => call[0].constructor.name,
-      );
-      expect(emittedTypes).toContain("DoBoatAttackEvent");
-    });
-
-    test("plain KeyB does NOT trigger boatAttack when bound to Shift+KeyB", () => {
-      testSettings.setKeybinds({ boatAttack: "Shift+KeyB" });
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      const mockEmit = vi.spyOn(eventBus, "emit");
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "KeyB", shiftKey: false }),
-      );
-
-      const emittedTypes = mockEmit.mock.calls.map(
-        (call) => call[0].constructor.name,
-      );
-      expect(emittedTypes).not.toContain("DoBoatAttackEvent");
-    });
-
-    test("Shift+Digit1 and Digit1 can be bound to different actions without conflict", () => {
-      testSettings.setKeybinds({
-        buildCity: "Digit1",
-        buildFactory: "Shift+Digit1",
-      });
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit1", shiftKey: false }),
-      );
+    test("Escape closes the list and drops the pick", () => {
+      start();
+      press("Digit1");
+      press("Digit1");
       expect(uiState.ghostStructure).toBe(UnitType.City);
+      press("Digit6");
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape" }));
+      expect(uiState.buildCategory).toBeNull();
+      expect(uiState.ghostStructure).toBeNull();
+    });
 
-      uiState.ghostStructure = null;
+    test("a rebound category key opens its category, exact match first", () => {
+      start({ buildCategory1: "Numpad1", buildCategory2: "Digit1" });
+      press("Numpad1");
+      expect(uiState.buildCategory).toBe(0);
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape" }));
+      press("Digit1");
+      expect(uiState.buildCategory).toBe(1);
+    });
 
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Digit1", shiftKey: true }),
-      );
+    test("a Shift-bound category needs Shift", () => {
+      start({ buildCategory1: "Shift+Digit1" });
+      press("Digit1");
+      expect(uiState.buildCategory ?? null).toBeNull();
+      press("Digit1", true);
+      expect(uiState.buildCategory).toBe(0);
+    });
+
+    test("a disabled unit leaves the list, and the numbers close up", () => {
+      mockGameView.config = () =>
+        ({
+          gameConfig: () => ({}),
+          isUnitDisabled: (t: UnitType) => t === UnitType.City,
+        }) as any;
+      start();
+      press("Digit1");
+      press("Digit1");
       expect(uiState.ghostStructure).toBe(UnitType.Factory);
     });
 
-    test("Numpad alias works with Shift+Digit keybind", () => {
-      testSettings.setKeybinds({ buildCity: "Shift+Digit1" });
-      inputHandler = new InputHandler(
-        mockGameView,
-        uiState,
-        mockCanvas,
-        eventBus,
-      );
-      inputHandler.initialize();
-
-      window.dispatchEvent(
-        new KeyboardEvent("keyup", { code: "Numpad1", shiftKey: true }),
-      );
-
+    test("works for a dead player and a spectator: the ghost previews", () => {
+      mockGameView.myPlayer = () =>
+        ({ isAlive: () => false }) as unknown as PlayerView;
+      start();
+      press("Digit1");
+      press("Digit1");
       expect(uiState.ghostStructure).toBe(UnitType.City);
+
+      mockGameView.myPlayer = () => null;
+      start();
+      press("Digit1");
+      press("Digit1");
+      expect(uiState.ghostStructure).toBe(UnitType.City);
+    });
+
+    test("does nothing during the spawn phase", () => {
+      mockGameView.inSpawnPhase = () => true;
+      start();
+      press("Digit1");
+      press("Digit1");
+      expect(uiState.buildCategory ?? null).toBeNull();
+      expect(uiState.ghostStructure).toBeNull();
     });
   });
 
@@ -3815,9 +3631,9 @@ describe("GhostStructure Hotkeys tapping/Scrolling", () => {
     );
     // Intentionally non-existing keys as keybinds.
     testSettings.setKeybinds({
-      buildAtomBomb: "F14",
+      buildCategory7: "F14",
       buildScrollModifier: "F13",
-      buildCity: "F15",
+      buildCategory1: "F15",
     });
     inputHandler.initialize();
   });
@@ -3825,6 +3641,12 @@ describe("GhostStructure Hotkeys tapping/Scrolling", () => {
   afterEach(() => {
     inputHandler.destroy();
   });
+
+  /** The atom bomb's two keys: its category (bound to F14), then its place. */
+  function pickAtomBomb() {
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "Digit1" }));
+  }
 
   test("switching ghost structures via GUIclick resets the upgrade multiplier", () => {
     inputHandler.setGhostStructure(UnitType.City, "hotkey");
@@ -3845,40 +3667,40 @@ describe("GhostStructure Hotkeys tapping/Scrolling", () => {
 
   test("repeated hotkeys wait for view sync before changing the multiplier", () => {
     // First tap sets ghostStructure and resets multiplier to 1
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.AtomBomb);
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(1);
 
     // Second tap: 1 -> 5
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(5);
 
     // Third tap: 5 -> 10
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(10);
 
     // Verify loop back to 1 after exceeding MAX_UPGRADE_AMOUNT
     inputHandler["uiState"].upgradeMultiplier = MAX_UPGRADE_AMOUNT;
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(1);
 
     mockGameView.updatesSinceLastTick = () => null;
     mockGameView.isCatchingUp = () => false;
     mockGameView.isPaused = () => false;
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(1);
 
     mockGameView.updatesSinceLastTick = () => ({}) as any;
     mockGameView.isCatchingUp = () => true;
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(1);
 
     mockGameView.isCatchingUp = () => false;
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(5);
 
     mockGameView.isPaused = () => true;
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(5);
   });
 
@@ -3887,9 +3709,9 @@ describe("GhostStructure Hotkeys tapping/Scrolling", () => {
       inputHandler["userSettings"],
       "buildMultiplierCycle",
     ).mockReturnValue(false);
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].ghostStructure).toBe(UnitType.AtomBomb);
-    window.dispatchEvent(new KeyboardEvent("keyup", { code: "F14" }));
+    pickAtomBomb();
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(1);
     inputHandler.setGhostStructure(UnitType.AtomBomb, "GUIclick");
     expect(inputHandler["uiState"].upgradeMultiplier).toBe(1);

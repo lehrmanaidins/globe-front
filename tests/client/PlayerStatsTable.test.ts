@@ -168,11 +168,16 @@ describe("PlayerStatsTable", () => {
         text(candidate.querySelector("th")) === "player_stats_table.building",
     );
     expect(buildings, "buildings table should exist").toBeDefined();
-    // The six structures, with the warship row moved to its own section.
-    expect(buildings?.querySelectorAll("tbody tr")).toHaveLength(6);
+    // The eleven structures, with the warship and submarine rows moved to
+    // their own section.
+    expect(buildings?.querySelectorAll("tbody tr")).toHaveLength(11);
     expect(buildings?.textContent).not.toContain("unit_type.warship");
+    expect(buildings?.textContent).not.toContain("unit_type.submarine");
 
-    expect(columnsOf(table, "player_stats_table.warship_stats")).toEqual({
+    expect(
+      columnsOf(table, "player_stats_table.warship_stats", "unit_type.warship"),
+    ).toEqual({
+      "player_stats_table.ship_type": "unit_type.warship",
       "player_stats_table.built": "151",
       "player_stats_table.destroyed": "152",
       "player_stats_table.captured": "153",

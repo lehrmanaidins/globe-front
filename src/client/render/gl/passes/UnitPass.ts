@@ -48,6 +48,12 @@ import {
   UT_TRAIN,
   UT_TRANSPORT,
   UT_WARSHIP,
+  UT_SUBMARINE,
+  UT_SATELLITE,
+  UT_ROD_FROM_GOD,
+  UT_TRADE_PLANE,
+  UT_BOMBER,
+  UT_PARATROOPER,
 } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
@@ -86,6 +92,12 @@ const UNIT_ORDER = [
   "TrainEngine",
   "TrainCarriage",
   "TrainCarriageLoaded",
+  UT_SUBMARINE,
+  UT_SATELLITE,
+  UT_ROD_FROM_GOD,
+  UT_TRADE_PLANE,
+  UT_BOMBER,
+  UT_PARATROOPER,
 ] as const;
 
 const ATLAS_COLS = UNIT_ORDER.length;
@@ -149,6 +161,12 @@ const MISSILE_TYPES: ReadonlySet<string> = new Set([
   UT_SAM_MISSILE,
   UT_SHELL,
   UT_MIRV_WARHEAD,
+  // Aircraft and spacecraft fly above structures too.
+  UT_SATELLITE,
+  UT_ROD_FROM_GOD,
+  UT_TRADE_PLANE,
+  UT_BOMBER,
+  UT_PARATROOPER,
 ]);
 
 /** Values per smoothing segment in the flat `smoothSegs` array:

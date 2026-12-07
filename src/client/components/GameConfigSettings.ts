@@ -116,10 +116,23 @@ const unitOptions: { type: UnitType; translationKey: string }[] = [
   { type: UnitType.TransportShip, translationKey: "unit_type.boat" },
   { type: UnitType.MissileSilo, translationKey: "unit_type.missile_silo" },
   { type: UnitType.SAMLauncher, translationKey: "unit_type.sam_launcher" },
+  { type: UnitType.Radar, translationKey: "unit_type.radar" },
   { type: UnitType.AtomBomb, translationKey: "unit_type.atom_bomb" },
   { type: UnitType.HydrogenBomb, translationKey: "unit_type.hydrogen_bomb" },
   { type: UnitType.MIRV, translationKey: "unit_type.mirv" },
   { type: UnitType.Factory, translationKey: "unit_type.factory" },
+  { type: UnitType.Hydrophone, translationKey: "unit_type.hydrophone" },
+  { type: UnitType.OilRig, translationKey: "unit_type.oil_rig" },
+  { type: UnitType.Submarine, translationKey: "unit_type.submarine" },
+  {
+    type: UnitType.LaunchComplex,
+    translationKey: "unit_type.launch_complex",
+  },
+  { type: UnitType.Satellite, translationKey: "unit_type.satellite" },
+  { type: UnitType.RodFromGod, translationKey: "unit_type.rod_from_god" },
+  { type: UnitType.Airport, translationKey: "unit_type.airport" },
+  { type: UnitType.Bomber, translationKey: "unit_type.bomber" },
+  { type: UnitType.Paratrooper, translationKey: "unit_type.paratrooper" },
 ];
 
 const MAP_ICON = svg`<path

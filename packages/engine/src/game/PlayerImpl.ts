@@ -1642,9 +1642,27 @@ export class PlayerImpl implements Player {
       case UnitType.MissileSilo:
       case UnitType.DefensePost:
       case UnitType.SAMLauncher:
+      case UnitType.Radar:
+      case UnitType.LaunchComplex:
+      case UnitType.Airport:
       case UnitType.City:
       case UnitType.Factory:
         return this.landBasedStructureSpawn(targetTile, validTiles);
+      case UnitType.Hydrophone:
+      case UnitType.OilRig:
+        return this.seaStructureSpawn(targetTile);
+      case UnitType.Submarine:
+        return this.warshipSpawn(targetTile);
+      case UnitType.Satellite:
+      case UnitType.RodFromGod:
+        return this.orbitalSpawn(targetTile, unitType);
+      case UnitType.TradePlane:
+        return this.units(UnitType.Airport).find((u) => u.tile() === targetTile)
+          ? targetTile
+          : false;
+      case UnitType.Bomber:
+      case UnitType.Paratrooper:
+        return this.airSpawn(targetTile, unitType);
       default:
         assertNever(unitType);
     }
@@ -1690,8 +1708,13 @@ export class PlayerImpl implements Player {
       }
     }
 
-    // only get missilesilos that are not on cooldown and not under construction
-    const readySilos = this.units(UnitType.MissileSilo).filter(
+    // only get missilesilos that are not on cooldown and not under construction;
+    // a submarine with its missile loaded can launch an atom bomb too
+    const readySilos = this.units(
+      nukeType === UnitType.AtomBomb
+        ? [UnitType.MissileSilo, UnitType.Submarine]
+        : [UnitType.MissileSilo],
+    ).filter(
       (silo) =>
         silo.isActive() && !silo.isInCooldown() && !silo.isUnderConstruction(),
     );
@@ -1729,6 +1752,79 @@ export class PlayerImpl implements Player {
     );
 
     return bestPort?.tile() ?? false;
+  }
+
+  /**
+   * A sea structure (hydrophone, oil rig) stands on the water tile itself,
+   * within reach of its owner's coast and clear of other structures.
+   */
+  seaStructureSpawn(tile: TileRef): TileRef | false {
+    const mg = this.mg;
+    if (!mg.isWater(tile) || mg.isImpassable(tile)) return false;
+    const minDist = mg.config().structureMinDist();
+    if (
+      mg.nearbyUnits(tile, minDist, Structures.types, undefined, true).length >
+      0
+    ) {
+      return false;
+    }
+    const r = mg.config().seaStructureMaxCoastDistance();
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > r * r) continue;
+        const t = mg.offset(tile, dx, dy);
+        if (t >= 0 && mg.owner(t) === this) return tile;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Satellites and rods lift off from the ready launch complex nearest the
+   * point that sets their heading. Globe maps only: an orbit goes round it.
+   */
+  orbitalSpawn(tile: TileRef, type: UnitType): TileRef | false {
+    const mg = this.mg;
+    if (mg.cubeFaceSize() <= 0) return false;
+    if (
+      type === UnitType.Satellite &&
+      this.units(UnitType.Satellite).length >= mg.config().maxSatellites()
+    ) {
+      return false;
+    }
+    const complex = findClosestBy(
+      this.units(UnitType.LaunchComplex),
+      (c) => mg.euclideanDistSquared(c.tile(), tile),
+      (c) =>
+        c.isActive() &&
+        !c.isUnderConstruction() &&
+        !c.isInCooldown() &&
+        c.tile() !== tile,
+    );
+    return complex?.tile() ?? false;
+  }
+
+  /**
+   * Bombers and paratroopers take off from the nearest finished airport
+   * within air range of the target. Paratroopers jump onto land that isn't
+   * ours.
+   */
+  airSpawn(tile: TileRef, type: UnitType): TileRef | false {
+    const mg = this.mg;
+    if (type === UnitType.Paratrooper) {
+      if (!mg.isLand(tile) || mg.isImpassable(tile)) return false;
+      if (mg.owner(tile) === this) return false;
+    }
+    const range = mg.config().airRange();
+    const airport = findClosestBy(
+      this.units(UnitType.Airport),
+      (a) => mg.euclideanDistSquared(a.tile(), tile),
+      (a) =>
+        a.isActive() &&
+        !a.isUnderConstruction() &&
+        mg.euclideanDistSquared(a.tile(), tile) <= range * range,
+    );
+    return airport?.tile() ?? false;
   }
 
   landBasedUnitSpawn(tile: TileRef): TileRef | false {

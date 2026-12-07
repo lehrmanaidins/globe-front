@@ -25,6 +25,15 @@ export function samRange(level: number): number {
   return MAX_SAM_RANGE - SAM_RANGE_DIVISOR / (level + SAM_RANGE_OFFSET);
 }
 
+/**
+ * The share of samRange a SAM reaches with `radars` radars feeding it, as
+ * Config.samRadarPct: 1 with none, then 1.5, 1.75, 1.88, … up to 2.
+ */
+export function samRadarFactor(radars: number): number {
+  const k = Math.max(0, Math.min(16, Math.floor(radars)));
+  return (200 - (100 >> k)) / 100;
+}
+
 export interface SAMInfo {
   x: number;
   y: number;

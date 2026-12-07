@@ -188,9 +188,18 @@ export class FxPass {
     this.attackRingPass.tick();
   }
 
-  draw(cameraMatrix: Float32Array, zoom: number): void {
+  /**
+   * Sprites, shockwaves and (unless `rings` is false) the transport target
+   * rings. A globe draws the rings over the sphere instead (drawAttackRings).
+   */
+  draw(cameraMatrix: Float32Array, zoom: number, rings = true): void {
     this.spritePass.draw(cameraMatrix);
     this.shockwavePass.draw(cameraMatrix);
+    if (rings) this.attackRingPass.draw(cameraMatrix, zoom);
+  }
+
+  /** Only the transport target rings. */
+  drawAttackRings(cameraMatrix: Float32Array, zoom: number): void {
     this.attackRingPass.draw(cameraMatrix, zoom);
   }
 

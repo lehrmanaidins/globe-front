@@ -1,4 +1,9 @@
 // Every entry is `<ClassName>Snapshot`, exported next to its class.
+import {
+  AirportExecutionSnapshot,
+  AirStrikeExecutionSnapshot,
+  TradePlaneExecutionSnapshot,
+} from "../execution/AirExecutions";
 import { AllianceExtensionExecutionSnapshot } from "../execution/alliance/AllianceExtensionExecution";
 import { AllianceRejectExecutionSnapshot } from "../execution/alliance/AllianceRejectExecution";
 import { AllianceRequestExecutionSnapshot } from "../execution/alliance/AllianceRequestExecution";
@@ -24,17 +29,27 @@ import { MoveWarshipExecutionSnapshot } from "../execution/MoveWarshipExecution"
 import { NationExecutionSnapshot } from "../execution/NationExecution";
 import { NoOpExecutionSnapshot } from "../execution/NoOpExecution";
 import { NukeExecutionSnapshot } from "../execution/NukeExecution";
+import {
+  LaunchComplexExecutionSnapshot,
+  OrbitalExecutionSnapshot,
+} from "../execution/OrbitalExecution";
 import { PauseExecutionSnapshot } from "../execution/PauseExecution";
 import { PlayerExecutionSnapshot } from "../execution/PlayerExecution";
 import { PortExecutionSnapshot } from "../execution/PortExecution";
 import { QuickChatExecutionSnapshot } from "../execution/QuickChatExecution";
+import { RadarExecutionSnapshot } from "../execution/RadarExecution";
 import { RecomputeRailClusterExecutionSnapshot } from "../execution/RecomputeRailClusterExecution";
 import { RetreatExecutionSnapshot } from "../execution/RetreatExecution";
 import { SAMLauncherExecutionSnapshot } from "../execution/SAMLauncherExecution";
 import { SAMMissileExecutionSnapshot } from "../execution/SAMMissileExecution";
+import {
+  HydrophoneExecutionSnapshot,
+  OilRigExecutionSnapshot,
+} from "../execution/SeaStructureExecutions";
 import { ShellExecutionSnapshot } from "../execution/ShellExecution";
 import { SpawnExecutionSnapshot } from "../execution/SpawnExecution";
 import { SpawnTimerExecutionSnapshot } from "../execution/SpawnTimerExecution";
+import { SubmarineExecutionSnapshot } from "../execution/SubmarineExecution";
 import { TargetPlayerExecutionSnapshot } from "../execution/TargetPlayerExecution";
 import { TradeShipExecutionSnapshot } from "../execution/TradeShipExecution";
 import { TrainExecutionSnapshot } from "../execution/TrainExecution";
@@ -83,6 +98,15 @@ export const EXECUTION_SNAPSHOT_TYPES = [
   PlayerExecutionSnapshot,
   PortExecutionSnapshot,
   QuickChatExecutionSnapshot,
+  RadarExecutionSnapshot,
+  HydrophoneExecutionSnapshot,
+  OilRigExecutionSnapshot,
+  SubmarineExecutionSnapshot,
+  LaunchComplexExecutionSnapshot,
+  OrbitalExecutionSnapshot,
+  AirportExecutionSnapshot,
+  TradePlaneExecutionSnapshot,
+  AirStrikeExecutionSnapshot,
   RecomputeRailClusterExecutionSnapshot,
   RetreatExecutionSnapshot,
   SAMLauncherExecutionSnapshot,

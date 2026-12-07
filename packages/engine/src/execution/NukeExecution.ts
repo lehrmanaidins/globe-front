@@ -216,7 +216,8 @@ export class NukeExecution implements Execution {
       const silo = this.freeLaunch
         ? undefined
         : this.player
-            .units(UnitType.MissileSilo)
+            // A submarine launches atom bombs like a one-missile silo.
+            .units([UnitType.MissileSilo, UnitType.Submarine])
             .find((silo) => silo.tile() === spawn);
       // Stacked purchases launch several nukes across ticks; delay each missile
       // so launches from the same silo trail each other instead of overlapping,
@@ -491,7 +492,10 @@ export class NukeExecution implements Execution {
         type === UnitType.HydrogenBomb ||
         type === UnitType.MIRVWarhead ||
         type === UnitType.MIRV ||
-        type === UnitType.SAMMissile
+        type === UnitType.SAMMissile ||
+        // Up in orbit, far above the blast.
+        type === UnitType.Satellite ||
+        type === UnitType.RodFromGod
       ) {
         continue;
       }
