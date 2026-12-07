@@ -1,29 +1,20 @@
-import { GameMapType } from "@openfront/engine-api/game/GameTypes";
-import { terrainMapFileLoader } from "../../TerrainMapFileLoader";
+import { assetUrl } from "@openfront/shared/AssetUrls";
 import {
   buildPreviewMap,
-  PREVIEW_MAP_H,
-  PREVIEW_MAP_W,
+  PREVIEW_MAP_PATH,
   type PreviewMapData,
 } from "./PreviewMap";
 
 let pending: Promise<PreviewMapData> | undefined;
 
-/** Fetch the preview map's terrain (once per page) from the map assets. */
+/** Fetch the preview map's terrain (once per page) from the assets. */
 export function loadPreviewMap(): Promise<PreviewMapData> {
   pending ??= (async () => {
-    const data = terrainMapFileLoader.getMapData(GameMapType.Australia);
-    const [manifest, bin] = await Promise.all([
-      data.manifest(),
-      data.map4xBin(),
-    ]);
-    const { width, height } = manifest.map4x;
-    if (width !== PREVIEW_MAP_W || height !== PREVIEW_MAP_H) {
-      throw new Error(
-        `Preview map: expected ${PREVIEW_MAP_W}x${PREVIEW_MAP_H}, manifest says ${width}x${height}`,
-      );
+    const response = await fetch(assetUrl(PREVIEW_MAP_PATH));
+    if (!response.ok) {
+      throw new Error(`Preview map: HTTP ${response.status}`);
     }
-    return buildPreviewMap(bin, width, height);
+    return buildPreviewMap(new Uint8Array(await response.arrayBuffer()));
   })();
   pending.catch(() => {
     pending = undefined; // let a later open retry

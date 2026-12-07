@@ -692,6 +692,7 @@ describe("NationStructureBehavior.findDefensePostTile", () => {
       y: () => 0,
       isValidCoord: () => true,
       ref: (x: number) => x,
+      offset: (t: number, dx: number) => t + dx,
       owner: () => player,
       euclideanDistSquared: (a: number, b: number) => (a - b) ** 2,
     };
@@ -716,14 +717,15 @@ describe("NationStructureBehavior.findDefensePostTile", () => {
     const { player, game } = makeEnv([1000]);
     const random = new PseudoRandom(0);
     vi.spyOn(random, "randElement").mockImplementation((arr: any[]) => arr[0]);
-    // Anchor 1100 is free. 1110 is too close to the front, 1060 is 40 from the
-    // post, 1075 is 25 from the front and 75 from the post.
+    // Anchor 1100 is free; candidates are offsets from it. 1110 is too close
+    // to the front, 1060 is 40 from the post, 1075 is 25 from the front and
+    // 75 from the post.
     vi.spyOn(random, "nextInt")
-      .mockReturnValueOnce(1110)
+      .mockReturnValueOnce(10)
       .mockReturnValueOnce(0)
-      .mockReturnValueOnce(1060)
+      .mockReturnValueOnce(-40)
       .mockReturnValueOnce(0)
-      .mockReturnValueOnce(1075)
+      .mockReturnValueOnce(-25)
       .mockReturnValueOnce(0);
     const behavior = makeBehavior(game, player, random);
     expect((behavior as any).findDefensePostTile([1100], 20, 35)).toBe(1075);

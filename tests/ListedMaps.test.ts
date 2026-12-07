@@ -1,19 +1,13 @@
-import {
-  GameMapType,
-  listedMaps,
-  maps,
-} from "@openfront/engine-api/game/GameTypes";
+import { listedMaps, maps } from "@openfront/engine-api/game/GameTypes";
 import { describe, expect, test } from "vitest";
 
 describe("listedMaps", () => {
-  test("leaves out the hidden tutorial map", () => {
-    expect(maps.find((m) => m.type === GameMapType.Tutorial)?.hidden).toBe(
-      true,
-    );
-    expect(listedMaps.some((m) => m.type === GameMapType.Tutorial)).toBe(false);
-  });
-
   test("keeps every map that isn't hidden", () => {
     expect(listedMaps).toEqual(maps.filter((m) => m.hidden !== true));
+  });
+
+  test("lists only the globe maps", () => {
+    expect(maps.length).toBeGreaterThan(0);
+    for (const m of maps) expect(m.type.startsWith("World")).toBe(true);
   });
 });

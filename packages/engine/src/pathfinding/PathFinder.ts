@@ -49,7 +49,9 @@ function buildWaterChain(game: Game): PathFinder<TileRef> {
   const graph = game.miniWaterGraph();
   const miniMap = game.miniMap();
 
-  if (!hpa || !graph || graph.nodeCount < 100) {
+  // Globe maps take the plain A*, which folds over cube edges; the
+  // hierarchical graph's clusters and smoothing are flat-grid only.
+  if (!hpa || !graph || graph.nodeCount < 100 || miniMap.cubeFaceSize() > 0) {
     const simple = new AStarWater(miniMap);
     return PathFinderBuilder.create(simple)
       .wrap((pf) => new ShoreCoercingTransformer(pf, miniMap))

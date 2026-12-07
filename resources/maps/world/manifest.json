@@ -1,388 +1,507 @@
 {
   "categories": ["featured", "world"],
+  "cube_face": 1024,
   "featured_rank": 1,
-  "forced_modifiers": ["isCrowded:50"],
   "id": "World",
-  "layers": [
-    {
-      "alpha": 0.75,
-      "id": "w2kland",
-      "nukeable": true,
-      "placement": "land"
-    },
-    {
-      "alpha": 0.3,
-      "id": "w2kwater",
-      "nukeable": false,
-      "placement": "water"
-    }
-  ],
   "map": {
-    "height": 1032,
-    "num_land_tiles": 620903,
-    "width": 2064
+    "cube_face": 1024,
+    "height": 3072,
+    "num_land_tiles": 1822045,
+    "width": 4096
   },
   "map16x": {
-    "height": 258,
-    "num_land_tiles": 35509,
-    "width": 516
+    "cube_face": 256,
+    "height": 768,
+    "num_land_tiles": 108401,
+    "width": 1024
   },
   "map4x": {
-    "height": 516,
-    "num_land_tiles": 149650,
-    "width": 1032
+    "cube_face": 512,
+    "height": 1536,
+    "num_land_tiles": 446701,
+    "width": 2048
   },
   "name": "World",
   "nations": [
     {
-      "coordinates": [100, 150],
-      "flag": "Alaska",
-      "name": "Alaska"
+      "coordinates": [2292, 1120],
+      "flag": "af",
+      "name": "Afghanistan"
     },
     {
-      "coordinates": [280, 310],
-      "flag": "California",
-      "name": "California"
-    },
-    {
-      "coordinates": [400, 200],
-      "flag": "ca",
-      "name": "Canada"
-    },
-    {
-      "coordinates": [520, 404],
-      "flag": "cu",
-      "name": "Cuba"
-    },
-    {
-      "coordinates": [720, 120],
-      "flag": "gl",
-      "name": "Greenland"
-    },
-    {
-      "coordinates": [77, 415],
-      "flag": "us",
-      "name": "Hawaii"
-    },
-    {
-      "coordinates": [400, 420],
-      "flag": "mx",
-      "name": "Mexico"
-    },
-    {
-      "coordinates": [570, 160],
-      "flag": "Nunavut",
-      "name": "Nunavut"
-    },
-    {
-      "coordinates": [550, 260],
-      "flag": "Quebec",
-      "name": "Quebec"
-    },
-    {
-      "coordinates": [400, 360],
-      "flag": "Texas",
-      "name": "Texas"
-    },
-    {
-      "coordinates": [500, 300],
-      "flag": "us",
-      "name": "United States"
-    },
-    {
-      "coordinates": [230, 170],
-      "flag": "Yukon",
-      "name": "Yukon"
-    },
-    {
-      "coordinates": [600, 730],
-      "flag": "ar",
-      "name": "Argentina"
-    },
-    {
-      "coordinates": [600, 640],
-      "flag": "bo",
-      "name": "Bolivia"
-    },
-    {
-      "coordinates": [670, 580],
-      "flag": "br",
-      "name": "Brazil"
-    },
-    {
-      "coordinates": [550, 500],
-      "flag": "co",
-      "name": "Colombia"
-    },
-    {
-      "coordinates": [550, 590],
-      "flag": "pe",
-      "name": "Peru"
-    },
-    {
-      "coordinates": [650, 720],
-      "flag": "uy",
-      "name": "Uruguay"
-    },
-    {
-      "coordinates": [600, 490],
-      "flag": "ve",
-      "name": "Venezuela"
-    },
-    {
-      "coordinates": [1120, 220],
-      "flag": "by",
-      "name": "Belarus"
-    },
-    {
-      "coordinates": [1110, 160],
-      "flag": "fi",
-      "name": "Finland"
-    },
-    {
-      "coordinates": [980, 260],
-      "flag": "fr",
-      "name": "France"
-    },
-    {
-      "coordinates": [1010, 230],
-      "flag": "de",
-      "name": "Germany"
-    },
-    {
-      "coordinates": [865, 145],
-      "flag": "is",
-      "name": "Iceland"
-    },
-    {
-      "coordinates": [920, 215],
-      "flag": "ie",
-      "name": "Ireland"
-    },
-    {
-      "coordinates": [1040, 280],
-      "flag": "it",
-      "name": "Italy"
-    },
-    {
-      "coordinates": [1100, 200],
-      "flag": "lv",
-      "name": "Latvia"
-    },
-    {
-      "coordinates": [1020, 170],
-      "flag": "no",
-      "name": "Norway"
-    },
-    {
-      "coordinates": [1080, 220],
-      "flag": "pl",
-      "name": "Poland"
-    },
-    {
-      "coordinates": [1110, 260],
-      "flag": "ro",
-      "name": "Romania"
-    },
-    {
-      "coordinates": [1300, 200],
-      "flag": "ru",
-      "name": "Russia"
-    },
-    {
-      "coordinates": [1150, 300],
-      "flag": "tr",
-      "name": "Türkiye"
-    },
-    {
-      "coordinates": [950, 300],
-      "flag": "es",
-      "name": "Spain"
-    },
-    {
-      "coordinates": [1060, 160],
-      "flag": "se",
-      "name": "Sweden"
-    },
-    {
-      "coordinates": [1190, 250],
-      "flag": "ua",
-      "name": "Ukraine"
-    },
-    {
-      "coordinates": [955, 215],
-      "flag": "gb",
-      "name": "United Kingdom"
-    },
-    {
-      "coordinates": [960, 340],
+      "coordinates": [1567, 1223],
       "flag": "dz",
       "name": "Algeria"
     },
     {
-      "coordinates": [1000, 490],
-      "flag": "bj",
-      "name": "Benin"
+      "coordinates": [1740, 1681],
+      "flag": "ao",
+      "name": "Angola"
     },
     {
-      "coordinates": [1070, 430],
-      "flag": "td",
-      "name": "Chad"
+      "coordinates": [805, 1949],
+      "flag": "ar",
+      "name": "Argentina"
     },
     {
-      "coordinates": [1100, 540],
-      "flag": "cd",
-      "name": "DR Congo"
-    },
-    {
-      "coordinates": [1140, 360],
-      "flag": "eg",
-      "name": "Egypt"
-    },
-    {
-      "coordinates": [1180, 480],
-      "flag": "et",
-      "name": "Ethiopia"
-    },
-    {
-      "coordinates": [1190, 530],
-      "flag": "ke",
-      "name": "Kenya"
-    },
-    {
-      "coordinates": [1060, 360],
-      "flag": "ly",
-      "name": "Libya"
-    },
-    {
-      "coordinates": [1230, 650],
-      "flag": "mg",
-      "name": "Madagascar"
-    },
-    {
-      "coordinates": [930, 360],
-      "flag": "ma",
-      "name": "Morocco"
-    },
-    {
-      "coordinates": [1060, 606],
-      "flag": "na",
-      "name": "Namibia"
-    },
-    {
-      "coordinates": [1020, 420],
-      "flag": "ne",
-      "name": "Niger"
-    },
-    {
-      "coordinates": [890, 450],
-      "flag": "sn",
-      "name": "Senegal"
-    },
-    {
-      "coordinates": [1100, 700],
-      "flag": "za",
-      "name": "South Africa"
-    },
-    {
-      "coordinates": [1150, 440],
-      "flag": "sd",
-      "name": "Sudan"
-    },
-    {
-      "coordinates": [1140, 610],
-      "flag": "zm",
-      "name": "Zambia"
-    },
-    {
-      "coordinates": [1490, 390],
-      "flag": "bt",
-      "name": "Bhutan"
-    },
-    {
-      "coordinates": [1590, 350],
-      "flag": "cn",
-      "name": "China"
-    },
-    {
-      "coordinates": [1280, 340],
-      "flag": "ir",
-      "name": "Iran"
-    },
-    {
-      "coordinates": [1400, 400],
-      "flag": "in",
-      "name": "India"
-    },
-    {
-      "coordinates": [1770, 320],
-      "flag": "jp",
-      "name": "Japan"
-    },
-    {
-      "coordinates": [1350, 280],
-      "flag": "kz",
-      "name": "Kazakhstan"
-    },
-    {
-      "coordinates": [1550, 250],
-      "flag": "mn",
-      "name": "Mongolia"
-    },
-    {
-      "coordinates": [1290, 420],
-      "flag": "om",
-      "name": "Oman"
-    },
-    {
-      "coordinates": [1350, 350],
-      "flag": "pk",
-      "name": "Pakistan"
-    },
-    {
-      "coordinates": [1220, 400],
-      "flag": "sa",
-      "name": "Saudi Arabia"
-    },
-    {
-      "coordinates": [1700, 170],
-      "flag": "Siberia",
-      "name": "Siberia"
-    },
-    {
-      "coordinates": [1435, 490],
-      "flag": "lk",
-      "name": "Sri Lanka"
-    },
-    {
-      "coordinates": [1666, 396],
-      "flag": "tw",
-      "name": "Taiwan"
-    },
-    {
-      "coordinates": [1560, 450],
-      "flag": "th",
-      "name": "Thailand"
-    },
-    {
-      "coordinates": [1760, 700],
+      "coordinates": [3061, 1899],
       "flag": "au",
       "name": "Australia"
     },
     {
-      "coordinates": [1670, 560],
+      "coordinates": [1679, 985],
+      "flag": "at",
+      "name": "Austria"
+    },
+    {
+      "coordinates": [2556, 1260],
+      "flag": "bd",
+      "name": "Bangladesh"
+    },
+    {
+      "coordinates": [1754, 884],
+      "flag": "by",
+      "name": "Belarus"
+    },
+    {
+      "coordinates": [801, 1744],
+      "flag": "bo",
+      "name": "Bolivia"
+    },
+    {
+      "coordinates": [972, 1714],
+      "flag": "br",
+      "name": "Brazil"
+    },
+    {
+      "coordinates": [1520, 1391],
+      "flag": "bf",
+      "name": "Burkina Faso"
+    },
+    {
+      "coordinates": [2725, 1387],
+      "flag": "kh",
+      "name": "Cambodia"
+    },
+    {
+      "coordinates": [1677, 1482],
+      "flag": "cm",
+      "name": "Cameroon"
+    },
+    {
+      "coordinates": [1204, 435],
+      "flag": "ca",
+      "name": "Canada"
+    },
+    {
+      "coordinates": [1748, 1354],
+      "flag": "td",
+      "name": "Chad"
+    },
+    {
+      "coordinates": [713, 1985],
+      "flag": "cl",
+      "name": "Chile"
+    },
+    {
+      "coordinates": [2745, 1153],
+      "flag": "cn",
+      "name": "China"
+    },
+    {
+      "coordinates": [703, 1495],
+      "flag": "co",
+      "name": "Colombia"
+    },
+    {
+      "coordinates": [579, 1420],
+      "flag": "cr",
+      "name": "Costa Rica"
+    },
+    {
+      "coordinates": [648, 1288],
+      "flag": "cu",
+      "name": "Cuba"
+    },
+    {
+      "coordinates": [1473, 1449],
+      "flag": "ci",
+      "name": "Côte d'Ivoire"
+    },
+    {
+      "coordinates": [1802, 1559],
+      "flag": "cd",
+      "name": "Dem. Rep. Congo"
+    },
+    {
+      "coordinates": [1604, 895],
+      "flag": "dk",
+      "name": "Denmark"
+    },
+    {
+      "coordinates": [646, 1550],
+      "flag": "ec",
+      "name": "Ecuador"
+    },
+    {
+      "coordinates": [1871, 1200],
+      "flag": "eg",
+      "name": "Egypt"
+    },
+    {
+      "coordinates": [1980, 1418],
+      "flag": "et",
+      "name": "Ethiopia"
+    },
+    {
+      "coordinates": [1683, 786],
+      "flag": "fi",
+      "name": "Finland"
+    },
+    {
+      "coordinates": [1563, 1004],
+      "flag": "fr",
+      "name": "France"
+    },
+    {
+      "coordinates": [1624, 951],
+      "flag": "de",
+      "name": "Germany"
+    },
+    {
+      "coordinates": [1524, 1448],
+      "flag": "gh",
+      "name": "Ghana"
+    },
+    {
+      "coordinates": [1783, 1062],
+      "flag": "gr",
+      "name": "Greece"
+    },
+    {
+      "coordinates": [1421, 651],
+      "flag": "gl",
+      "name": "Greenland"
+    },
+    {
+      "coordinates": [506, 1365],
+      "flag": "gt",
+      "name": "Guatemala"
+    },
+    {
+      "coordinates": [1422, 1413],
+      "flag": "gn",
+      "name": "Guinea"
+    },
+    {
+      "coordinates": [1438, 785],
+      "flag": "is",
+      "name": "Iceland"
+    },
+    {
+      "coordinates": [2438, 1273],
+      "flag": "in",
+      "name": "India"
+    },
+    {
+      "coordinates": [2695, 1547],
       "flag": "id",
       "name": "Indonesia"
     },
     {
-      "coordinates": [1950, 790],
+      "coordinates": [2160, 1108],
+      "flag": "ir",
+      "name": "Iran"
+    },
+    {
+      "coordinates": [2028, 1060],
+      "flag": "iq",
+      "name": "Iraq"
+    },
+    {
+      "coordinates": [1469, 929],
+      "flag": "ie",
+      "name": "Ireland"
+    },
+    {
+      "coordinates": [1932, 1125],
+      "flag": "il",
+      "name": "Israel"
+    },
+    {
+      "coordinates": [1660, 1020],
+      "flag": "it",
+      "name": "Italy"
+    },
+    {
+      "coordinates": [3111, 1031],
+      "flag": "jp",
+      "name": "Japan"
+    },
+    {
+      "coordinates": [1979, 711],
+      "flag": "kz",
+      "name": "Kazakhstan"
+    },
+    {
+      "coordinates": [1967, 1528],
+      "flag": "ke",
+      "name": "Kenya"
+    },
+    {
+      "coordinates": [2384, 1049],
+      "flag": "kg",
+      "name": "Kyrgyzstan"
+    },
+    {
+      "coordinates": [1740, 1219],
+      "flag": "ly",
+      "name": "Libya"
+    },
+    {
+      "coordinates": [2067, 1818],
+      "flag": "mg",
+      "name": "Madagascar"
+    },
+    {
+      "coordinates": [2831, 1504],
+      "flag": "my",
+      "name": "Malaysia"
+    },
+    {
+      "coordinates": [1512, 1323],
+      "flag": "ml",
+      "name": "Mali"
+    },
+    {
+      "coordinates": [1425, 1310],
+      "flag": "mr",
+      "name": "Mauritania"
+    },
+    {
+      "coordinates": [372, 1258],
+      "flag": "mx",
+      "name": "Mexico"
+    },
+    {
+      "coordinates": [1454, 1173],
+      "flag": "ma",
+      "name": "Morocco"
+    },
+    {
+      "coordinates": [1966, 1734],
+      "flag": "mz",
+      "name": "Mozambique"
+    },
+    {
+      "coordinates": [2626, 1289],
+      "flag": "mm",
+      "name": "Myanmar"
+    },
+    {
+      "coordinates": [2487, 1212],
+      "flag": "np",
+      "name": "Nepal"
+    },
+    {
+      "coordinates": [3500, 1999],
       "flag": "nz",
       "name": "New Zealand"
     },
     {
-      "coordinates": [1668, 461],
+      "coordinates": [1644, 1334],
+      "flag": "ne",
+      "name": "Niger"
+    },
+    {
+      "coordinates": [1621, 1427],
+      "flag": "ng",
+      "name": "Nigeria"
+    },
+    {
+      "coordinates": [2035, 109],
+      "flag": "kp",
+      "name": "North Korea"
+    },
+    {
+      "coordinates": [1595, 833],
+      "flag": "no",
+      "name": "Norway"
+    },
+    {
+      "coordinates": [2315, 1181],
+      "flag": "pk",
+      "name": "Pakistan"
+    },
+    {
+      "coordinates": [3173, 1616],
+      "flag": "pg",
+      "name": "Papua New Guinea"
+    },
+    {
+      "coordinates": [851, 1816],
+      "flag": "py",
+      "name": "Paraguay"
+    },
+    {
+      "coordinates": [706, 1690],
+      "flag": "pe",
+      "name": "Peru"
+    },
+    {
+      "coordinates": [2929, 1385],
       "flag": "ph",
       "name": "Philippines"
+    },
+    {
+      "coordinates": [1702, 925],
+      "flag": "pl",
+      "name": "Poland"
+    },
+    {
+      "coordinates": [1441, 1082],
+      "flag": "pt",
+      "name": "Portugal"
+    },
+    {
+      "coordinates": [1790, 983],
+      "flag": "ro",
+      "name": "Romania"
+    },
+    {
+      "coordinates": [1803, 782],
+      "flag": "ru",
+      "name": "Russia"
+    },
+    {
+      "coordinates": [1878, 1560],
+      "flag": "rw",
+      "name": "Rwanda"
+    },
+    {
+      "coordinates": [1881, 1440],
+      "flag": "ss",
+      "name": "S. Sudan"
+    },
+    {
+      "coordinates": [2044, 1173],
+      "flag": "sa",
+      "name": "Saudi Arabia"
+    },
+    {
+      "coordinates": [1367, 1358],
+      "flag": "sn",
+      "name": "Senegal"
+    },
+    {
+      "coordinates": [1805, 1899],
+      "flag": "za",
+      "name": "South Africa"
+    },
+    {
+      "coordinates": [2993, 1045],
+      "flag": "kr",
+      "name": "South Korea"
+    },
+    {
+      "coordinates": [1496, 1079],
+      "flag": "es",
+      "name": "Spain"
+    },
+    {
+      "coordinates": [2454, 1448],
+      "flag": "lk",
+      "name": "Sri Lanka"
+    },
+    {
+      "coordinates": [1868, 1324],
+      "flag": "sd",
+      "name": "Sudan"
+    },
+    {
+      "coordinates": [1630, 773],
+      "flag": "se",
+      "name": "Sweden"
+    },
+    {
+      "coordinates": [1971, 1061],
+      "flag": "sy",
+      "name": "Syria"
+    },
+    {
+      "coordinates": [1933, 1619],
+      "flag": "tz",
+      "name": "Tanzania"
+    },
+    {
+      "coordinates": [2685, 1356],
+      "flag": "th",
+      "name": "Thailand"
+    },
+    {
+      "coordinates": [1638, 1148],
+      "flag": "tn",
+      "name": "Tunisia"
+    },
+    {
+      "coordinates": [1928, 1025],
+      "flag": "tr",
+      "name": "Turkey"
+    },
+    {
+      "coordinates": [2203, 1031],
+      "flag": "tm",
+      "name": "Turkmenistan"
+    },
+    {
+      "coordinates": [1910, 1509],
+      "flag": "ug",
+      "name": "Uganda"
+    },
+    {
+      "coordinates": [1812, 917],
+      "flag": "ua",
+      "name": "Ukraine"
+    },
+    {
+      "coordinates": [1518, 916],
+      "flag": "gb",
+      "name": "United Kingdom"
+    },
+    {
+      "coordinates": [426, 1083],
+      "flag": "us",
+      "name": "United States of America"
+    },
+    {
+      "coordinates": [2264, 1026],
+      "flag": "uz",
+      "name": "Uzbekistan"
+    },
+    {
+      "coordinates": [801, 1445],
+      "flag": "ve",
+      "name": "Venezuela"
+    },
+    {
+      "coordinates": [2735, 1280],
+      "flag": "vn",
+      "name": "Vietnam"
+    },
+    {
+      "coordinates": [2057, 1298],
+      "flag": "ye",
+      "name": "Yemen"
+    },
+    {
+      "coordinates": [1836, 1721],
+      "flag": "zm",
+      "name": "Zambia"
+    },
+    {
+      "coordinates": [1876, 1781],
+      "flag": "zw",
+      "name": "Zimbabwe"
     }
   ],
   "translation_key": "map.world"

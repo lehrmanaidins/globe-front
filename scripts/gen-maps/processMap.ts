@@ -67,7 +67,9 @@ export function processMap(log: Logger, name: string, isTest: boolean): string {
 
   let result: GeneratedMap;
   try {
-    result = generate(log, name, decodePNG(imageBuffer), !isTest);
+    const cubeFace =
+      typeof manifest.cube_face === "number" ? manifest.cube_face : undefined;
+    result = generate(log, name, decodePNG(imageBuffer), !isTest, cubeFace);
   } catch (e) {
     throw new Error(
       `failed to generate map for ${name}: ${(e as Error).message}`,
@@ -78,10 +80,12 @@ export function processMap(log: Logger, name: string, isTest: boolean): string {
     width: number;
     height: number;
     numLandTiles: number;
+    cubeFace?: number;
   }) => ({
     width: m.width,
     height: m.height,
     num_land_tiles: m.numLandTiles,
+    ...(m.cubeFace !== undefined ? { cube_face: m.cubeFace } : {}),
   });
   manifest.map = dims(result.map);
   manifest.map4x = dims(result.map4x);
@@ -178,6 +182,7 @@ function generate(
   name: string,
   image: ReturnType<typeof decodePNG>,
   removeSmall: boolean,
+  cubeFace?: number,
 ): GeneratedMap {
   const width = image.width - (image.width % 4);
   const height = image.height - (image.height % 4);
@@ -190,7 +195,7 @@ function generate(
     );
   }
 
-  const result = generateMap(image, { removeSmall });
+  const result = generateMap(image, { removeSmall, cubeFace });
 
   if (removeSmall) {
     logRemoved(log, result.removed, KIND_LAND, "islands", MIN_ISLAND_SIZE);

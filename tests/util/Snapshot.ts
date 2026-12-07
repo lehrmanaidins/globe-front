@@ -1,5 +1,6 @@
 import { GameMap } from "@openfront/engine-api/game/GameMap";
 import { MapManifest } from "@openfront/engine-api/game/MapFiles";
+import { CubeTopology } from "@openfront/engine-lib/game/CubeTopology";
 import { genTerrainFromBin } from "@openfront/engine-lib/game/TerrainMapLoader";
 import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
@@ -151,6 +152,9 @@ const DERIVED_FIELDS = new Set<string>([
   "myUnitCountMemo",
   "myUnitsOwnedMemo",
   "nearbyMemo",
+  // GameMapImpl scratch: neighbour and delta buffers
+  "flatDelta",
+  "scratch8",
   // GameMapImpl BFS scratch buffers
   "bfsVisited",
   "bfsQueue",
@@ -164,6 +168,13 @@ const DERIVED_FIELDS = new Set<string>([
   // executions: basic
   "nbuf", // PlayerExecution scratch neighbor buffers
   "nbuf8",
+  // PlayerExecution: where this pass measures cluster boxes from
+  "boxAnchor",
+  "boxLX",
+  "boxLY",
+  // UnitGrid: per-query cell list
+  "cellsScratch",
+  "cellsSeen",
   // executions: structures and missiles
   "tilesToDestroyCache", // NukeExecution: filled and read in the detonation tick only
   // executions: attacks, ships and trains
@@ -195,6 +206,8 @@ const OPAQUE_CLASSES: readonly (abstract new (...args: never[]) => unknown)[] =
     MinHeap,
     BucketQueue,
     WaterPathMemo,
+    // A globe's cube grid: fixed by the map, plus per-call scratch.
+    CubeTopology,
   ];
 
 /**

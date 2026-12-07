@@ -9,6 +9,7 @@ import {
   toResolvedCosmetic,
   type PreviewRequest,
 } from "../../src/client/cosmetic-preview/config";
+import { PREVIEW_MAP_PATH } from "../../src/client/render/preview/PreviewMap";
 
 // Compile-time: everything the runtime schema accepts is a request the
 // published types (api.ts, shipped as index.d.ts) allow. If this stops
@@ -158,8 +159,8 @@ describe("configurePreviewAssets", () => {
 
   test("resolves the preview map where loadPreviewMap asks for it", () => {
     configurePreviewAssets("/openfront-preview");
-    expect(assetUrl("maps/australia/map4x.bin")).toBe(
-      "/openfront-preview/maps/australia/map4x.bin",
+    expect(assetUrl(PREVIEW_MAP_PATH)).toBe(
+      "/openfront-preview/preview/map.bin",
     );
   });
 

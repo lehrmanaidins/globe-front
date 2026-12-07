@@ -34,9 +34,9 @@ function makeDeps(
       createGame: vi.fn().mockReturnValue({}),
     } as any,
     playlist: {
-      get1v1Config: vi.fn().mockReturnValue({ gameMap: "Europe" }),
-      get2v2Config: vi.fn().mockReturnValue({ gameMap: "Europe" }),
-      getClanWarsConfig: vi.fn().mockReturnValue({ gameMap: "Europe" }),
+      get1v1Config: vi.fn().mockReturnValue({ gameMap: "World" }),
+      get2v2Config: vi.fn().mockReturnValue({ gameMap: "World" }),
+      getClanWarsConfig: vi.fn().mockReturnValue({ gameMap: "World" }),
     } as any,
     workerId: 0,
     log,

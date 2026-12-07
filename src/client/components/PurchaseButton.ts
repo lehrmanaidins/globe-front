@@ -8,6 +8,7 @@ import type {
 } from "../Cosmetics";
 import { showInGameAlert } from "../InGameModal";
 import { type PricedItem, saleEndsAt, shownPrice } from "../ShownPrice";
+import { storeEnabled } from "../StoreSwitch";
 import { translateText } from "../Utils";
 import "./CapIcon";
 import "./ConfirmDialog";
@@ -689,6 +690,8 @@ export class PurchaseButton extends LitElement {
   }
 
   render() {
+    // Buying went to OpenFront's store, which this build has switched off.
+    if (!storeEnabled()) return nothing;
     const hasDollar = this.offersDollar;
     const hasHard = this.offersHard;
     const hasSoft = this.offersSoft;

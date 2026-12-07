@@ -21,14 +21,14 @@ describe("getMapLandTiles", () => {
       { num_land_tiles: -1 },
     ]) {
       manifest.json = JSON.stringify({ map });
-      expect(await getMapLandTiles(GameMapType.Oceania)).toBe(1_000_000);
+      expect(await getMapLandTiles(GameMapType.WorldSmall)).toBe(1_000_000);
     }
   });
 
   it("reads and caches a valid count", async () => {
     manifest.json = JSON.stringify({ map: { num_land_tiles: 4_194_304 } });
-    expect(await getMapLandTiles(GameMapType.TheBox)).toBe(4_194_304);
+    expect(await getMapLandTiles(GameMapType.WorldLarge)).toBe(4_194_304);
     manifest.json = "{}";
-    expect(await getMapLandTiles(GameMapType.TheBox)).toBe(4_194_304);
+    expect(await getMapLandTiles(GameMapType.WorldLarge)).toBe(4_194_304);
   });
 });

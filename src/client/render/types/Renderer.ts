@@ -318,4 +318,9 @@ export interface RendererConfig {
    * arrive after construction (e.g. bots are created on tick 1).
    */
   maxPlayers?: number;
+  /**
+   * Face size of a globe map's cube atlas (CubeTopology): the map is drawn on
+   * a cube-sphere globe. Omitted or 0 = flat map.
+   */
+  cubeFace?: number;
 }

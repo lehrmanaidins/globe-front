@@ -2,12 +2,35 @@ import { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
 import { PlayerID, UnitType } from "@openfront/engine-api/game/GameTypes";
 import { UnitLike, UnitPredicate } from "@openfront/engine-api/game/ReadViews";
 import { SnapshotError } from "../snapshot/SnapshotType";
+import { CubeTopology } from "./CubeTopology";
+
+/**
+ * On a globe, a cell size that divides the cube face into an even number of
+ * cells of at most 100 tiles: no cell straddles faces, so the cells form a
+ * coarser cube grid of their own, and a range query steps over cube edges
+ * cell by cell.
+ */
+function globeCellSize(face: number): number {
+  for (let k = 2; k <= face; k += 2) {
+    if (face % k === 0 && face / k <= 100) return face / k;
+  }
+  return 1;
+}
 
 export class UnitGrid<U extends UnitLike = UnitLike> {
   private grid: Map<UnitType, Set<U>>[][];
-  private readonly cellSize = 100;
+  private readonly cellSize: number = 100;
+  /** Globe maps: the cells' own cube grid (see globeCellSize). */
+  private readonly cellCube: CubeTopology | null = null;
+  private readonly cellsScratch: number[] = [];
+  private readonly cellsSeen = new Set<number>();
 
   constructor(private gm: GameMap) {
+    const face = gm.cubeFaceSize();
+    if (face > 0) {
+      this.cellSize = globeCellSize(face);
+      this.cellCube = new CubeTopology(face / this.cellSize);
+    }
     this.grid = Array(Math.ceil(gm.height() / this.cellSize))
       .fill(null)
       .map(() =>
@@ -159,7 +182,54 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
     return { startGridX, endGridX, startGridY, endGridY };
   }
 
+  /**
+   * The cells that may hold a unit within range of tile, as row * cols +
+   * col, in row-major order on a flat map. Reused by the next call.
+   */
+  private cellsInRange(tile: TileRef, range: number): number[] {
+    const out = this.cellsScratch;
+    out.length = 0;
+    const cols = this.grid[0].length;
+    const cube = this.cellCube;
+    if (cube === null) {
+      const { startGridX, endGridX, startGridY, endGridY } =
+        this.getCellsInRange(tile, range);
+      for (let cy = startGridY; cy <= endGridY; cy++) {
+        for (let cx = startGridX; cx <= endGridX; cx++)
+          out.push(cy * cols + cx);
+      }
+      return out;
+    }
+    const cs = this.cellSize;
+    const reach = Math.ceil(range / cs) + 1;
+    if (2 * reach >= cube.n) {
+      // Most of a face or more: every real cell.
+      for (let c = 0; c < cols * this.grid.length; c++) {
+        if (!cube.isVoid(c)) out.push(c);
+      }
+      return out;
+    }
+    const home =
+      Math.floor(this.gm.y(tile) / cs) * cols +
+      Math.floor(this.gm.x(tile) / cs);
+    const seen = this.cellsSeen;
+    seen.clear();
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const c = cube.offset(home, dx, dy);
+        if (c >= 0 && !seen.has(c)) {
+          seen.add(c);
+          out.push(c);
+        }
+      }
+    }
+    return out;
+  }
+
   private squaredDistanceFromTile(unit: U, tile: TileRef): number {
+    if (this.cellCube !== null) {
+      return this.gm.euclideanDistSquared(tile, unit.tile());
+    }
     const x = this.gm.x(tile);
     const y = this.gm.y(tile);
     const tileX = this.gm.x(unit.tile());
@@ -183,34 +253,33 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
     const gm = this.gm;
     const x = gm.x(tile);
     const y = gm.y(tile);
-    const { startGridX, endGridX, startGridY, endGridY } = this.getCellsInRange(
-      tile,
-      searchRange,
-    );
+    const globe = this.cellCube !== null;
+    const cells = this.cellsInRange(tile, searchRange);
+    const cols = this.grid[0].length;
     const rangeSquared = searchRange * searchRange;
 
     if (Array.isArray(types)) {
-      for (let cy = startGridY; cy <= endGridY; cy++) {
-        for (let cx = startGridX; cx <= endGridX; cx++) {
-          const cell = this.grid[cy][cx];
-          for (const type of types) {
-            const unitSet = cell.get(type);
-            if (unitSet === undefined) continue;
-            for (const unit of unitSet) {
-              if (!unit.isActive()) continue;
-              // Exclude units under construction by default (e.g., defense posts being built)
-              // But include them for spacing checks
-              if (!includeUnderConstruction && unit.isUnderConstruction())
-                continue;
-              const unitTile = unit.tile();
-              const dx = gm.x(unitTile) - x;
-              const dy = gm.y(unitTile) - y;
-              const distSquared = dx * dx + dy * dy;
-              if (distSquared > rangeSquared) continue;
-              const value = { unit, distSquared };
-              if (predicate !== undefined && !predicate(value)) continue;
-              nearby.push(value);
-            }
+      for (const c of cells) {
+        const cell = this.grid[(c / cols) | 0][c % cols];
+        for (const type of types) {
+          const unitSet = cell.get(type);
+          if (unitSet === undefined) continue;
+          for (const unit of unitSet) {
+            if (!unit.isActive()) continue;
+            // Exclude units under construction by default (e.g., defense posts being built)
+            // But include them for spacing checks
+            if (!includeUnderConstruction && unit.isUnderConstruction())
+              continue;
+            const unitTile = unit.tile();
+            const dx = gm.x(unitTile) - x;
+            const dy = gm.y(unitTile) - y;
+            const distSquared = globe
+              ? gm.euclideanDistSquared(tile, unitTile)
+              : dx * dx + dy * dy;
+            if (distSquared > rangeSquared) continue;
+            const value = { unit, distSquared };
+            if (predicate !== undefined && !predicate(value)) continue;
+            nearby.push(value);
           }
         }
       }
@@ -218,24 +287,24 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
     }
 
     const type = types;
-    for (let cy = startGridY; cy <= endGridY; cy++) {
-      for (let cx = startGridX; cx <= endGridX; cx++) {
-        const unitSet = this.grid[cy][cx].get(type as UnitType);
-        if (unitSet === undefined) continue;
-        for (const unit of unitSet) {
-          if (!unit.isActive()) continue;
-          // Exclude units under construction by default (e.g., defense posts being built)
-          // But include them for spacing checks
-          if (!includeUnderConstruction && unit.isUnderConstruction()) continue;
-          const unitTile = unit.tile();
-          const dx = gm.x(unitTile) - x;
-          const dy = gm.y(unitTile) - y;
-          const distSquared = dx * dx + dy * dy;
-          if (distSquared > rangeSquared) continue;
-          const value = { unit, distSquared };
-          if (predicate !== undefined && !predicate(value)) continue;
-          nearby.push(value);
-        }
+    for (const c of cells) {
+      const unitSet = this.grid[(c / cols) | 0][c % cols].get(type as UnitType);
+      if (unitSet === undefined) continue;
+      for (const unit of unitSet) {
+        if (!unit.isActive()) continue;
+        // Exclude units under construction by default (e.g., defense posts being built)
+        // But include them for spacing checks
+        if (!includeUnderConstruction && unit.isUnderConstruction()) continue;
+        const unitTile = unit.tile();
+        const dx = gm.x(unitTile) - x;
+        const dy = gm.y(unitTile) - y;
+        const distSquared = globe
+          ? gm.euclideanDistSquared(tile, unitTile)
+          : dx * dx + dy * dy;
+        if (distSquared > rangeSquared) continue;
+        const value = { unit, distSquared };
+        if (predicate !== undefined && !predicate(value)) continue;
+        nearby.push(value);
       }
     }
     return nearby;
@@ -271,27 +340,23 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
     playerId?: PlayerID,
     includeUnderConstruction: boolean = false,
   ): boolean {
-    const { startGridX, endGridX, startGridY, endGridY } = this.getCellsInRange(
-      tile,
-      searchRange,
-    );
+    const cells = this.cellsInRange(tile, searchRange);
+    const cols = this.grid[0].length;
     const rangeSquared = searchRange * searchRange;
-    for (let cy = startGridY; cy <= endGridY; cy++) {
-      for (let cx = startGridX; cx <= endGridX; cx++) {
-        const unitSet = this.grid[cy][cx].get(type);
-        if (unitSet === undefined) continue;
-        for (const unit of unitSet) {
-          if (
-            this.unitIsInRange(
-              unit,
-              tile,
-              rangeSquared,
-              playerId,
-              includeUnderConstruction,
-            )
-          ) {
-            return true;
-          }
+    for (const c of cells) {
+      const unitSet = this.grid[(c / cols) | 0][c % cols].get(type);
+      if (unitSet === undefined) continue;
+      for (const unit of unitSet) {
+        if (
+          this.unitIsInRange(
+            unit,
+            tile,
+            rangeSquared,
+            playerId,
+            includeUnderConstruction,
+          )
+        ) {
+          return true;
         }
       }
     }
@@ -307,31 +372,27 @@ export class UnitGrid<U extends UnitLike = UnitLike> {
     playerId?: PlayerID,
     includeUnderConstruction: boolean = false,
   ): boolean {
-    const { startGridX, endGridX, startGridY, endGridY } = this.getCellsInRange(
-      tile,
-      searchRange,
-    );
+    const cells = this.cellsInRange(tile, searchRange);
+    const cols = this.grid[0].length;
     const rangeSquared = searchRange * searchRange;
-    for (let cy = startGridY; cy <= endGridY; cy++) {
-      for (let cx = startGridX; cx <= endGridX; cx++) {
-        for (const type of types) {
-          const unitSet = this.grid[cy][cx].get(type);
-          if (unitSet === undefined) continue;
-          for (const unit of unitSet) {
-            if (
-              !this.unitIsInRange(
-                unit,
-                tile,
-                rangeSquared,
-                playerId,
-                includeUnderConstruction,
-              )
-            ) {
-              continue;
-            }
-            if (predicate(unit)) {
-              return true;
-            }
+    for (const c of cells) {
+      for (const type of types) {
+        const unitSet = this.grid[(c / cols) | 0][c % cols].get(type);
+        if (unitSet === undefined) continue;
+        for (const unit of unitSet) {
+          if (
+            !this.unitIsInRange(
+              unit,
+              tile,
+              rangeSquared,
+              playerId,
+              includeUnderConstruction,
+            )
+          ) {
+            continue;
+          }
+          if (predicate(unit)) {
+            return true;
           }
         }
       }

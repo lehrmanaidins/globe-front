@@ -1,3 +1,5 @@
+import { bindGlobeBlock, expandGlobeInclude } from "./GlobeUniforms";
+
 /**
  * WebGL2 utility functions: shader compilation, texture creation, VAO helpers.
  */
@@ -92,7 +94,12 @@ export function createProgram(
   fragSrc: string,
   name: string,
 ): WebGLProgram {
-  const vs = compileShader(gl, gl.VERTEX_SHADER, vertSrc, `${name} vertex`);
+  const vs = compileShader(
+    gl,
+    gl.VERTEX_SHADER,
+    expandGlobeInclude(vertSrc),
+    `${name} vertex`,
+  );
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc, `${name} fragment`);
   const program = gl.createProgram()!;
   gl.attachShader(program, vs);
@@ -106,6 +113,7 @@ export function createProgram(
     gl.deleteProgram(program);
     throw err;
   }
+  bindGlobeBlock(gl, program);
   return program;
 }
 

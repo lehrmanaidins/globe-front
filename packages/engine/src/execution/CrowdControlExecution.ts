@@ -477,7 +477,10 @@ export class CrowdControlExecution implements Execution {
         UnitType.AtomBomb,
         this.crowdControlPlayer(),
         dst,
-        this.mg.ref(this.mg.x(dst), 0),
+        // A globe has no top: half a cube face north of the target.
+        this.mg.cubeFaceSize() > 0
+          ? this.mg.offset(dst, 0, -Math.floor(this.mg.cubeFaceSize() / 2))
+          : this.mg.ref(this.mg.x(dst), 0),
         -1,
         0,
         true,

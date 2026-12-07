@@ -1,3 +1,4 @@
+import { CubeTopology, isCubeAtlas } from "../game/CubeTopology";
 import { deriveTerrain } from "./DeriveTerrain";
 import { type RemovedBody, removeSmallBodies } from "./SmallBodies";
 import {
@@ -28,6 +29,8 @@ export interface GeneratedTerrain {
   width: number;
   height: number;
   numLandTiles: number;
+  /** A globe map's cube face size at this scale (CubeTopology). */
+  cubeFace?: number;
 }
 
 export interface GeneratedMap {
@@ -49,10 +52,27 @@ export interface GeneratedMap {
  */
 export function generateMap(
   image: MapImage,
-  options: { removeSmall: boolean },
+  options: {
+    removeSmall: boolean;
+    /**
+     * A globe map: the image is a cube atlas (CubeTopology) with faces this
+     * many pixels wide, a multiple of 8 so map16x's faces are whole and
+     * even. Neighbours then fold over cube edges.
+     */
+    cubeFace?: number;
+  },
 ): GeneratedMap {
   const width = image.width - (image.width % 4);
   const height = image.height - (image.height % 4);
+  const face = options.cubeFace ?? 0;
+  if (face > 0 && (face % 8 !== 0 || !isCubeAtlas(width, height, face))) {
+    throw new Error(
+      `a ${image.width}x${image.height} image is not a cube atlas with ${face}-pixel faces (a multiple of 8)`,
+    );
+  }
+  const cube = face > 0 ? new CubeTopology(face) : undefined;
+  const cube4 = face > 0 ? new CubeTopology(face / 2) : undefined;
+  const cube16 = face > 0 ? new CubeTopology(face / 4) : undefined;
   const { terrain, elevation } = imageTerrain(image, width, height);
 
   let removed: RemovedBody[] = [];
@@ -65,15 +85,16 @@ export function generateMap(
       height,
       KIND_LAND,
       MIN_ISLAND_SIZE,
-      { elevation },
+      { elevation, cube },
     ).concat(
       removeSmallBodies(terrain, width, height, KIND_WATER, MIN_LAKE_SIZE, {
         keepOcean: true,
         elevation,
+        cube,
       }),
     );
   }
-  deriveTerrain(terrain, width, height);
+  deriveTerrain(terrain, width, height, { cube });
 
   const w4 = width / 2;
   const h4 = height / 2;
@@ -90,23 +111,25 @@ export function generateMap(
   const removed4x = options.removeSmall
     ? removeSmallBodies(terrain4x, w4, h4, KIND_LAND, MIN_ISLAND_SIZE / 2, {
         elevation: elevation4x,
+        cube: cube4,
       })
     : [];
-  deriveTerrain(terrain4x, w4, h4, { source: { terrain, width } });
+  deriveTerrain(terrain4x, w4, h4, { source: { terrain, width }, cube: cube4 });
 
   const w16 = w4 / 2;
   const h16 = h4 / 2;
   const terrain16x = downscaleTerrain(terrain4x, w4, h4);
   deriveTerrain(terrain16x, w16, h16, {
     source: { terrain: terrain4x, width: w4 },
+    cube: cube16,
   });
 
-  const map = level(terrain, width, height);
+  const map = level(terrain, width, height, face);
   if (map.numLandTiles === 0) throw new Error("Map has 0 land tiles");
   return {
     map,
-    map4x: level(terrain4x, w4, h4),
-    map16x: level(terrain16x, w16, h16),
+    map4x: level(terrain4x, w4, h4, face / 2),
+    map16x: level(terrain16x, w16, h16, face / 4),
     thumbnail: thumbnailPixels(terrain4x, w4, h4, elevation4x),
     removed,
     removed4x,
@@ -117,8 +140,16 @@ function level(
   terrain: Uint8Array,
   width: number,
   height: number,
+  cubeFace: number,
 ): GeneratedTerrain {
-  return { terrain, width, height, numLandTiles: countLandTiles(terrain) };
+  const out: GeneratedTerrain = {
+    terrain,
+    width,
+    height,
+    numLandTiles: countLandTiles(terrain),
+  };
+  if (cubeFace > 0) out.cubeFace = cubeFace;
+  return out;
 }
 
 /**

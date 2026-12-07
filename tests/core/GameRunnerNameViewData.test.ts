@@ -20,7 +20,7 @@ test("an update's name placements don't change as later ticks run", async () => 
   const start = toWireGameStartInfo({
     gameID: "nameView1",
     lobbyCreatedAt: 1_700_000_000_000,
-    config: config({ gameMap: GameMapType.Onion, bots: 5 }),
+    config: config({ gameMap: GameMapType.WorldSmall, bots: 5 }),
     players: [human(1)],
   });
   const held: {
@@ -56,7 +56,7 @@ test("bot and tribe names are placed during the spawn phase", async () => {
   const start = toWireGameStartInfo({
     gameID: "tribeSpawnName1",
     lobbyCreatedAt: 1_700_000_000_000,
-    config: config({ gameMap: GameMapType.Onion, bots: 3 }),
+    config: config({ gameMap: GameMapType.WorldSmall, bots: 3 }),
     players: [human(1)],
   });
   const namedBotIDs = new Set<string>();

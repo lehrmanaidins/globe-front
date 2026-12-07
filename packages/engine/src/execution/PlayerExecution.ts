@@ -37,6 +37,18 @@ export class PlayerExecution implements Execution {
   private active = true;
   // Reusable neighbor buffer to avoid closures/allocation in cluster checks.
   private nbuf: TileRef[] = [0, 0, 0, 0];
+  // Cluster boxes are measured from this tile with GameMap.delta, not in
+  // absolute x/y: on a globe a territory can straddle cube faces that lie
+  // apart in the atlas. Every box test compares boxes with each other, so
+  // on a flat map this is only a shift and changes nothing.
+  private boxAnchor: TileRef = 0;
+  private boxLX = 0;
+  private boxLY = 0;
+  private loc(t: TileRef): void {
+    const d = this.map.delta(this.boxAnchor, t);
+    this.boxLX = d[0];
+    this.boxLY = d[1];
+  }
   private nbuf8: TileRef[] = [0, 0, 0, 0, 0, 0, 0, 0];
   private clusterTerritoryIds: Int32Array | null = null;
   private nextTerritoryId = 1;
@@ -136,9 +148,73 @@ export class PlayerExecution implements Execution {
     }
   }
 
+  /** A tile of the player's to measure this pass's boxes from (loc). */
+  private anchorTile(): TileRef {
+    for (const t of this.player.borderTiles()) return t;
+    return 0;
+  }
+
+  /**
+   * A box measured from the anchor, back in map x/y for the nation AI. On a
+   * flat map it's the same box. On a globe it's centred on the box's centre
+   * tile: a territory across cube faces has no one box in the atlas.
+   */
+  private absoluteBox(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+  ): { min: Cell; max: Cell } {
+    const map = this.map;
+    if (map.cubeFaceSize() === 0) {
+      const ax = map.x(this.boxAnchor);
+      const ay = map.y(this.boxAnchor);
+      return {
+        min: new Cell(minX + ax, minY + ay),
+        max: new Cell(maxX + ax, maxY + ay),
+      };
+    }
+    const cx = Math.floor((minX + maxX) / 2);
+    const cy = Math.floor((minY + maxY) / 2);
+    const centre = map.offset(this.boxAnchor, cx, cy);
+    const x = map.x(centre);
+    const y = map.y(centre);
+    return {
+      min: new Cell(x - (cx - minX), y - (cy - minY)),
+      max: new Cell(x + (maxX - cx), y + (maxY - cy)),
+    };
+  }
+
+  /**
+   * On a globe, the cardinal neighbours a scanline fill misses: those of the
+   * run's tiles on a cube face's ring, folded over a cube edge (the fill's
+   * own ±1 / ±width steps hit void there, never a wrong tile). Pushes the
+   * ones `take` accepts; returns whether any other one has fallout.
+   */
+  private foldedNeighbors(
+    l: TileRef,
+    r: TileRef,
+    take: (t: TileRef) => boolean,
+  ): boolean {
+    const map = this.map;
+    const stack = this.traversalState().stack;
+    let metFallout = false;
+    for (let t = l; t <= r; t++) {
+      if (!map.isFaceEdge(t)) continue;
+      const k = map.neighbors4(t, this.nbuf);
+      for (let i = 0; i < k; i++) {
+        const n = this.nbuf[i];
+        if (take(n)) stack.push(n);
+        else metFallout ||= map.hasFallout(n);
+      }
+    }
+    return metFallout;
+  }
+
   private removeClusters() {
     // Perf: We fuse bounds calculations into the initial DFS flood, returning packed Int32Array bounds
     // instead of scanning every TileRef and allocating hundreds of Object {min, max} Cells.
+    this.boxAnchor = this.anchorTile();
     const { clusters, boxes } = this.calculateClusters();
 
     if (clusters.length === 0) {
@@ -180,10 +256,12 @@ export class PlayerExecution implements Execution {
       lMinY = boxes[lIdx + 1],
       lMaxX = boxes[lIdx + 2],
       lMaxY = boxes[lIdx + 3];
-    this.player.largestClusterBoundingBox = {
-      min: new Cell(lMinX, lMinY),
-      max: new Cell(lMaxX, lMaxY),
-    };
+    this.player.largestClusterBoundingBox = this.absoluteBox(
+      lMinX,
+      lMinY,
+      lMaxX,
+      lMaxY,
+    );
 
     const clusterRemoved = new Uint8Array(clusters.length);
 
@@ -330,6 +408,7 @@ export class PlayerExecution implements Execution {
     const mySmallID = this.player.smallID();
     const w = map.width();
     const lastRow = (map.height() - 1) * w;
+    const cube = map.cubeFaceSize() > 0;
     const state = this.traversalState();
     const visited = state.visited;
     const stack = state.stack;
@@ -372,6 +451,14 @@ export class PlayerExecution implements Execution {
       if (rowStart < lastRow) {
         metFallout =
           this.seedSpan(l + w, r + w, mySmallID, areaGen) || metFallout;
+      }
+      if (cube) {
+        metFallout =
+          this.foldedNeighbors(
+            l,
+            r,
+            (n) => visited[n] < areaGen && map.ownerID(n) === mySmallID,
+          ) || metFallout;
       }
     }
     territoryFallout[tId] = metFallout;
@@ -507,6 +594,17 @@ export class PlayerExecution implements Execution {
     for (let j = 0; j < cluster.length; j++) {
       const t = cluster[j];
       if (map.ownerID(t) !== mySmallID) continue;
+      if (map.isFaceEdge(t)) {
+        // The same 2x2 test in the tile's face frame, folded.
+        const below = map.offset(t, 0, 1);
+        if (map.ownerID(below) === mySmallID) continue;
+        const own = (dx: number, dy: number) =>
+          map.ownerID(map.offset(t, dx, dy)) === mySmallID;
+        if ((own(1, 1) && !own(1, 0)) || (own(-1, 1) && !own(-1, 0))) {
+          return true;
+        }
+        continue;
+      }
       if (t >= (h - 1) * w) continue;
       const below = t + w;
       if (map.ownerID(below) === mySmallID) continue;
@@ -566,14 +664,16 @@ export class PlayerExecution implements Execution {
       stack.length = 0;
       stack.push(start);
       const componentTiles: TileRef[] = [start];
-      let cMinX = map.x(start),
-        cMinY = map.y(start),
+      this.loc(start);
+      let cMinX = this.boxLX,
+        cMinY = this.boxLY,
         cMaxX = cMinX,
         cMaxY = cMinY;
       while (stack.length > 0) {
         const cur = stack.pop()!;
-        const cx = map.x(cur);
-        const cy = map.y(cur);
+        this.loc(cur);
+        const cx = this.boxLX;
+        const cy = this.boxLY;
         if (cx < cMinX) cMinX = cx;
         if (cy < cMinY) cMinY = cy;
         if (cx > cMaxX) cMaxX = cx;
@@ -741,6 +841,19 @@ export class PlayerExecution implements Execution {
       if (rowStart < lastRow) {
         this.seedSpan(from + w, to + w, myOwner, floodGen);
       }
+      if (map.cubeFaceSize() > 0) {
+        // 8-way: the folded diagonals too.
+        for (let t = l; t <= r; t++) {
+          if (!map.isFaceEdge(t)) continue;
+          const k = map.neighbors8(t, this.nbuf8);
+          for (let i = 0; i < k; i++) {
+            const n = this.nbuf8[i];
+            if (visited[n] < floodGen && map.ownerID(n) === myOwner) {
+              stack.push(n);
+            }
+          }
+        }
+      }
     }
   }
 
@@ -783,8 +896,9 @@ export class PlayerExecution implements Execution {
           // Multi-enemy border: immediate O(1) early exit
           return null;
         }
-        const px = map.x(n);
-        const py = map.y(n);
+        this.loc(n);
+        const px = this.boxLX;
+        const py = this.boxLY;
         if (px < minX) minX = px;
         if (py < minY) minY = py;
         if (px > maxX) maxX = px;
@@ -834,16 +948,18 @@ export class PlayerExecution implements Execution {
         const ownerId = map.ownerID(n);
         if (ownerId !== 0 && ownerId !== mySmallID) {
           hasEnemy = true;
-          const x = map.x(n);
-          const y = map.y(n);
+          this.loc(n);
+          const x = this.boxLX;
+          const y = this.boxLY;
           if (x < minX) minX = x;
           if (y < minY) minY = y;
           if (x > maxX) maxX = x;
           if (y > maxY) maxY = y;
         } else if (ownerId === 0) {
           if (map.hasFallout(n)) {
-            const x = map.x(n);
-            const y = map.y(n);
+            this.loc(n);
+            const x = this.boxLX;
+            const y = this.boxLY;
             if (x < minX) minX = x;
             if (y < minY) minY = y;
             if (x > maxX) maxX = x;
@@ -896,15 +1012,16 @@ export class PlayerExecution implements Execution {
       maxX === undefined ||
       maxY === undefined
     ) {
-      const map = this.map;
-      minX = map.x(firstTile);
-      minY = map.y(firstTile);
+      this.loc(firstTile);
+      minX = this.boxLX;
+      minY = this.boxLY;
       maxX = minX;
       maxY = minY;
       for (let i = 1; i < cluster.length; i++) {
         const t = cluster[i];
-        const x = map.x(t);
-        const y = map.y(t);
+        this.loc(t);
+        const x = this.boxLX;
+        const y = this.boxLY;
         if (x < minX) minX = x;
         if (y < minY) minY = y;
         if (x > maxX) maxX = x;
@@ -1072,12 +1189,12 @@ export class PlayerExecution implements Execution {
     const fenceMaxX = maxX + 1;
     const fenceMinY = minY - 1;
     const fenceMaxY = maxY + 1;
-    const mapWidth = map.width();
 
     while (stack.length > 0) {
       const tile = stack.pop()!;
-      const x = tile % mapWidth;
-      const y = (tile / mapWidth) | 0;
+      this.loc(tile);
+      const x = this.boxLX;
+      const y = this.boxLY;
       if (x < fenceMinX || x > fenceMaxX || y < fenceMinY || y > fenceMaxY) {
         return false;
       }
@@ -1268,8 +1385,9 @@ export class PlayerExecution implements Execution {
       result.push(start);
       stack.push(start);
       if (outBox !== undefined) {
-        const x = map.x(start);
-        const y = map.y(start);
+        this.loc(start);
+        const x = this.boxLX;
+        const y = this.boxLY;
         if (x < minX) minX = x;
         if (y < minY) minY = y;
         if (x > maxX) maxX = x;
@@ -1295,8 +1413,9 @@ export class PlayerExecution implements Execution {
         stack.push(neighbor);
 
         if (outBox !== undefined) {
-          const x = map.x(neighbor);
-          const y = map.y(neighbor);
+          this.loc(neighbor);
+          const x = this.boxLX;
+          const y = this.boxLY;
           if (x < minX) minX = x;
           if (y < minY) minY = y;
           if (x > maxX) maxX = x;

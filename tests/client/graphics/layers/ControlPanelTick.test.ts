@@ -5,19 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EventBus } from "@openfront/shared/EventBus";
 import "../../../../src/client/hud/layers/ControlPanel";
 import type { ControlPanel } from "../../../../src/client/hud/layers/ControlPanel";
-import { OnboardingLowTroopsEvent } from "../../../../src/client/hud/Onboarding";
-import {
-  type TutorialHighlight,
-  TutorialHighlightEvent,
-} from "../../../../src/client/hud/Tutorial";
 import { AttackRatioEvent } from "../../../../src/client/InputHandler";
 import type { UIState } from "../../../../src/client/UIState";
 import { UserSettings } from "../../../../src/client/UserSettings";
 import type { GameView } from "../../../../src/client/view";
 
 type ControlPanelInternals = {
-  _tutorialHighlight: TutorialHighlight | null;
-  _lowTroopsAlert: boolean;
   _ratioPopupOpen: boolean;
 };
 
@@ -79,32 +72,22 @@ describe("control-panel keybind attack ratio and tick visibility", () => {
     expect((panel as any)._isVisible).toBe(false);
   });
 
-  it("dispose() unregisters all 3 eventBus listeners and resets tutorial/alert/popup state", () => {
+  it("dispose() unregisters all 3 eventBus listeners and resets popup state", () => {
     const internals = panel as unknown as ControlPanelInternals;
     const bus = panel.eventBus;
 
-    bus.emit(new TutorialHighlightEvent("troops"));
-    bus.emit(new OnboardingLowTroopsEvent(true));
     internals._ratioPopupOpen = true;
 
-    expect(internals._tutorialHighlight).toBe("troops");
-    expect(internals._lowTroopsAlert).toBe(true);
     expect(internals._ratioPopupOpen).toBe(true);
 
     // Swapping eventBus before dispose() should still unsubscribe the original bus.
     panel.eventBus = new EventBus();
     panel.dispose();
 
-    expect(internals._tutorialHighlight).toBeNull();
-    expect(internals._lowTroopsAlert).toBe(false);
     expect(internals._ratioPopupOpen).toBe(false);
 
-    bus.emit(new TutorialHighlightEvent("gold"));
-    bus.emit(new OnboardingLowTroopsEvent(true));
     bus.emit(new AttackRatioEvent(10));
 
-    expect(internals._tutorialHighlight).toBeNull();
-    expect(internals._lowTroopsAlert).toBe(false);
     expect(uiState.attackRatio).toBeCloseTo(0.2);
   });
 
@@ -138,7 +121,6 @@ describe("control-panel keybind attack ratio and tick visibility", () => {
   });
 
   it("calling a disposer from an older init() after a newer init() does not unsubscribe the newer game", () => {
-    const internals = panel as unknown as ControlPanelInternals;
     const disposeFirst = panel.init();
 
     const bus2 = new EventBus();
@@ -148,26 +130,18 @@ describe("control-panel keybind attack ratio and tick visibility", () => {
     // Stale disposer from the previous game must be a no-op.
     disposeFirst();
 
-    bus2.emit(new TutorialHighlightEvent("city"));
-    bus2.emit(new OnboardingLowTroopsEvent(true));
     bus2.emit(new AttackRatioEvent(10));
 
-    expect(internals._tutorialHighlight).toBe("city");
-    expect(internals._lowTroopsAlert).toBe(true);
     expect(uiState.attackRatio).toBeCloseTo(0.3);
 
     // Current disposer tears down the active listeners and resets state.
     disposeSecond();
-
-    expect(internals._tutorialHighlight).toBeNull();
-    expect(internals._lowTroopsAlert).toBe(false);
 
     bus2.emit(new AttackRatioEvent(10));
     expect(uiState.attackRatio).toBeCloseTo(0.3);
   });
 
   it("direct dispose() invalidates earlier init() disposers across re-init()", () => {
-    const internals = panel as unknown as ControlPanelInternals;
     const disposeFirst = panel.init();
 
     panel.dispose();
@@ -178,12 +152,8 @@ describe("control-panel keybind attack ratio and tick visibility", () => {
 
     disposeFirst();
 
-    bus2.emit(new TutorialHighlightEvent("troops"));
-    bus2.emit(new OnboardingLowTroopsEvent(true));
     bus2.emit(new AttackRatioEvent(10));
 
-    expect(internals._tutorialHighlight).toBe("troops");
-    expect(internals._lowTroopsAlert).toBe(true);
     expect(uiState.attackRatio).toBeCloseTo(0.3);
   });
 });

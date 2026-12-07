@@ -11,6 +11,7 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import { CubeProjection, GlobeCamera } from "../../globe/CubeGlobe";
 import { translateText } from "../../Utils";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
 import type {
@@ -40,6 +41,7 @@ import { DefenseCoveragePass } from "./passes/DefenseCoveragePass";
 import { FalloutBloomPass } from "./passes/FalloutBloomPass";
 import { FalloutLightPass } from "./passes/FalloutLightPass";
 import { FxPass } from "./passes/fx-pass";
+import { type FaceRender, GlobePass } from "./passes/GlobePass";
 import { LightmapPass } from "./passes/LightmapPass";
 import { MapLayerPass } from "./passes/MapLayerPass";
 import { MoveIndicatorPass } from "./passes/MoveIndicatorPass";
@@ -150,6 +152,16 @@ export class GPURenderer {
   private spawnOverlayPass: SpawnOverlayPass;
   private smallPlayerGlowPass: SmallPlayerGlowPass;
   private inSpawnPhase = false;
+
+  // Globe view (null = flat map). The flat pipeline draws each visible cube
+  // face into that face's target — binding the default framebuffer is
+  // redirected there while it runs — and GlobePass wraps them onto the sphere.
+  private globe: GlobeCamera | null = null;
+  private globePass: GlobePass | null = null;
+  private faceTargets: (RenderTarget | null)[] = [];
+  private readonly faceRenders: (FaceRender | null)[] = [];
+  private screenRedirect: WebGLFramebuffer | null = null;
+  private globeState = { x: 0, y: 0, z: 1 };
 
   // Map-layer passes keyed by layer id, drawn between terrain and territory.
   private mapLayerPasses: Map<string, MapLayerPass> = new Map();
@@ -262,6 +274,9 @@ export class GPURenderer {
     this.mapH = mapH;
 
     this.camera = new Camera(mapW, mapH);
+    if (header.cubeFace) {
+      this.initGlobe(new CubeProjection(header.cubeFace));
+    }
 
     // --- Terrain (static) ---
     // Bake once and let the array go — nothing below retains map-sized
@@ -684,7 +699,93 @@ export class GPURenderer {
   }
 
   setCameraState(x: number, y: number, z: number): void {
+    if (this.globe) {
+      this.globeState.x = x;
+      this.globeState.y = y;
+      this.globeState.z = z;
+      return;
+    }
     this.camera.setCameraState(x, y, z);
+  }
+
+  private initGlobe(proj: CubeProjection): void {
+    const gl = this.gl;
+    this.globe = new GlobeCamera(proj);
+    this.globePass = new GlobePass(gl);
+    this.globeState = { x: proj.mapW / 2, y: proj.mapH / 2, z: 1 };
+    this.faceTargets = [null, null, null, null, null, null];
+    this.faceRenders.length = 6;
+    this.faceRenders.fill(null);
+
+    // Every pass "draws to the screen" by binding framebuffer null. While the
+    // flat pipeline runs for a face, send those binds to its target instead,
+    // so no pass needs to know about the globe.
+    const proto = Object.getPrototypeOf(gl) as WebGL2RenderingContext;
+    const bind = proto.bindFramebuffer;
+    gl.bindFramebuffer = (target: GLenum, fb: WebGLFramebuffer | null) => {
+      bind.call(
+        gl,
+        target,
+        fb === null && target !== gl.READ_FRAMEBUFFER
+          ? this.screenRedirect
+          : fb,
+      );
+    };
+  }
+
+  /** A face's screen-sized colour target, created on first use. */
+  private faceTarget(face: number, w: number, h: number): RenderTarget {
+    const gl = this.gl;
+    let t = this.faceTargets[face];
+    if (t === null || t === undefined) {
+      const tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        1,
+        1,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null,
+      );
+      const fbo = gl.createFramebuffer()!;
+      // Not redirected: the override only swaps binds of null.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        gl.TEXTURE_2D,
+        tex,
+        0,
+      );
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      t = { fbo, tex, w: 1, h: 1 };
+      this.faceTargets[face] = t;
+    }
+    if (t.w !== w || t.h !== h) {
+      t.w = w;
+      t.h = h;
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        w,
+        h,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        null,
+      );
+    }
+    return t;
   }
 
   // ---------------------------------------------------------------------------
@@ -1282,6 +1383,66 @@ export class GPURenderer {
   }
 
   private renderFrame(): void {
+    if (this.globe) {
+      this.renderGlobeFrame(this.globe);
+      return;
+    }
+    this.renderFlatFrame();
+  }
+
+  /**
+   * For each visible cube face, frame its visible part with the flat camera
+   * and render the flat pipeline offscreen with it, then wrap the faces onto
+   * the globe.
+   */
+  private renderGlobeFrame(globe: GlobeCamera): void {
+    const gl = this.gl;
+    const cw = this.canvas.width;
+    const ch = this.canvas.height;
+    const { x, y, z } = this.globeState;
+    globe.set(x, y, z, cw, ch);
+    const bounds = globe.visibleFaceBounds();
+    for (let f = 0; f < bounds.length; f++) {
+      const b = bounds[f];
+      const prev = this.faceRenders[f];
+      if (b === null) {
+        this.faceRenders[f] = null;
+        continue;
+      }
+      const bw = b.maxX - b.minX;
+      const bh = b.maxY - b.minY;
+      // Never finer than the globe shows at its centre; coarser only when the
+      // visible part would not otherwise fit in a screen-sized target.
+      const zoom = Math.min(z, cw / bw, ch / bh);
+      this.camera.setCameraState(
+        (b.minX + b.maxX) / 2,
+        (b.minY + b.maxY) / 2,
+        zoom,
+      );
+      const target = this.faceTarget(f, cw, ch);
+      this.screenRedirect = target.fbo;
+      try {
+        this.renderFlatFrame();
+      } finally {
+        this.screenRedirect = null;
+      }
+      const cam = prev?.cam ?? new Float32Array(9);
+      cam.set(this.camera.getMatrix());
+      this.faceRenders[f] = { tex: target.tex, cam, zoom };
+    }
+    toScreen(gl, cw, ch, () => {
+      const ocean = hexToRgb(this.settings.terrain.oceanColor) ?? [
+        70, 110, 160,
+      ];
+      this.globePass!.draw(globe, this.faceRenders, [
+        ocean[0] / 255,
+        ocean[1] / 255,
+        ocean[2] / 255,
+      ]);
+    });
+  }
+
+  private renderFlatFrame(): void {
     const cam = this.camera.getMatrix();
     const zoom = this.camera.zoom;
     const cw = this.canvas.width;
@@ -1477,6 +1638,18 @@ export class GPURenderer {
    */
   dispose({ releaseContext = true }: { releaseContext?: boolean } = {}): void {
     this.stopLoop();
+    if (this.globe) {
+      // Drop the instance override so the prototype's bindFramebuffer is back.
+      delete (this.gl as Partial<WebGL2RenderingContext>).bindFramebuffer;
+      this.globePass?.dispose();
+      for (const t of this.faceTargets) {
+        if (!t) continue;
+        this.gl.deleteFramebuffer(t.fbo);
+        this.gl.deleteTexture(t.tex);
+      }
+      this.faceTargets = [];
+      this.globe = null;
+    }
     for (const p of this.mapLayerPasses.values()) p.dispose();
     this.mapLayerPasses.clear();
     if (this.terrainBytesTex) {

@@ -214,7 +214,7 @@ describe("EngineConfig.trainGold trade stop penalty", () => {
 
   beforeEach(() => {
     const gameConfig: GameConfig = {
-      gameMap: GameMapType.Asia,
+      gameMap: GameMapType.WorldSmall,
       gameMapSize: GameMapSize.Normal,
       gameMode: GameMode.FFA,
       gameType: GameType.Singleplayer,

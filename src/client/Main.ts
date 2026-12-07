@@ -1,6 +1,6 @@
 // First: before any component module fetches the catalog.
-import "./ExpectExperiments";
 import { GAME_ID_REGEX } from "@openfront/engine-api/Schemas";
+import "./ExpectExperiments";
 import {
   clientAuth,
   isRewardClaimable,
@@ -80,12 +80,12 @@ import {
   isSteamShell,
   type DesktopUpdateState,
 } from "./DesktopShell";
-import "./FeaturedStream";
 import {
   claimGameClientReload,
   loadGameClient,
   prefetchGameClient,
 } from "./GameClientLoader";
+import "./FeaturedStream";
 import {
   GameModeSelector,
   joinIsGateable,
@@ -96,11 +96,12 @@ import { gamePortal } from "./GamePortal";
 import { GameStartingModal } from "./GameStartingModal";
 import { syncHashedEmail } from "./HashedEmail";
 import type { HelpModal } from "./HelpModal";
-import "./HomepagePromos";
 import type { HostLobbyModal as HostPrivateLobbyModal } from "./HostLobbyModal";
+import "./HomepagePromos";
 import { applyHudScale } from "./HudScale";
 import { showInGameAlert, showInGameConfirm } from "./InGameModal";
 import type { JoinLobbyModal } from "./JoinLobbyModal";
+import { storeEnabled } from "./StoreSwitch";
 // The LangSelector class is used as a type; retain this for registration.
 // oxlint-disable-next-line import/no-duplicates -- Required custom-element registration.
 import "./LangSelector";
@@ -125,7 +126,6 @@ import { capturePagePin } from "./PagePin";
 import { setPurchaseAccountRefresh, watchPlayPurchases } from "./Payments";
 import { fallbackPlayerName, LAPSE_NOTICE_KEY } from "./PlayerName";
 import { updatePortalNavButton } from "./PortalAccountButton";
-import { shouldStartPortalTutorial } from "./PortalTutorial";
 import {
   GroupTokenTracker,
   presenceLobbyId,
@@ -141,7 +141,6 @@ import {
   setServerListInGame,
   startServerListPolling,
 } from "./ServerList";
-import type { SinglePlayerModal } from "./SinglePlayerModal";
 import {
   giftEndingDue,
   paidFactsOf,
@@ -541,10 +540,12 @@ class Client {
     // Register modals with the URL router. Lobby modals (join/host) and
     // matchmaking are intentionally omitted — they own their own URL state
     // (path-based) or none at all.
-    modalRouter.register("store", {
-      tag: "store-modal",
-      pageId: "page-item-store",
-    });
+    if (storeEnabled()) {
+      modalRouter.register("store", {
+        tag: "store-modal",
+        pageId: "page-item-store",
+      });
+    }
     modalRouter.register("settings", {
       tag: "user-setting",
       pageId: "page-settings",
@@ -800,32 +801,6 @@ class Client {
         );
       });
     }
-    // Tutorial entry points (play-page card, help page) start the onboarding
-    // tutorial; its "Play a solo game" comes back (through ?solo_guide) for a
-    // default solo game with the guide on. Neither starts while the username
-    // can't play, so the problem stays visible.
-    const startSolo = (start: (modal: SinglePlayerModal) => Promise<void>) => {
-      // The help modal loads on demand (see LazyModals); until it has, it
-      // can't be open.
-      if (customElements.get("help-modal") && hlpModal?.isOpen()) {
-        hlpModal.close();
-      }
-      if (this.usernameInput && !this.usernameInput.canPlay()) return;
-      whenModalLoaded("single-player-modal", () => {
-        // A join started while the chunk loaded: this request is stale.
-        if (this.gameUnderway()) return;
-        const modal = document.querySelector(
-          "single-player-modal",
-        ) as SinglePlayerModal | null;
-        if (modal) void start(modal);
-      });
-    };
-    document.addEventListener("start-tutorial", () =>
-      startSolo((m) => m.startTutorial()),
-    );
-    document.addEventListener("start-solo-guide", () =>
-      startSolo((m) => m.startSoloWithGuide()),
-    );
 
     this.storeModal = document.getElementById("page-item-store") as StoreModal;
 
@@ -1249,10 +1224,6 @@ class Client {
     } else {
       void this.handleUrl();
     }
-
-    void shouldStartPortalTutorial().then((start) => {
-      if (start) document.dispatchEvent(new CustomEvent("start-tutorial"));
-    });
 
     // An invite accepted from outside the app is parked by the shell, because
     // it arrives before this renderer exists. Pull it now that we are alive.
@@ -1851,7 +1822,7 @@ class Client {
     if (decodedHash.startsWith("#affiliate=")) {
       const affiliateCode = decodedHash.replace("#affiliate=", "");
       strip();
-      if (affiliateCode) {
+      if (affiliateCode && storeEnabled()) {
         loadModal("store-modal").then(
           () => this.storeModal?.open({ affiliateCode }),
           (err) => console.error("store-modal failed to load:", err),
@@ -1860,10 +1831,6 @@ class Client {
     }
     if (decodedHash.startsWith("#refresh")) {
       window.location.href = homeHref();
-    }
-
-    if (this.consumeUrlFlag("solo_guide")) {
-      document.dispatchEvent(new CustomEvent("start-solo-guide"));
     }
 
     const requeueMode = consumeRequeueUrl(window.location, (url) =>
@@ -1898,21 +1865,6 @@ class Client {
     // The store loads on demand (see LazyModals); until it has, there's
     // nothing to refresh.
     if (customElements.get("store-modal")) void this.storeModal?.refresh();
-  }
-
-  // True (and drops it from the URL) when the URL carries ?<name>.
-  private consumeUrlFlag(name: string): boolean {
-    const searchParams = new URLSearchParams(window.location.search);
-    if (!searchParams.has(name)) return false;
-    searchParams.delete(name);
-    history.replaceState(
-      null,
-      "",
-      window.location.pathname +
-        (searchParams.toString() ? `?${searchParams.toString()}` : "") +
-        window.location.hash,
-    );
-    return true;
   }
 
   private desktopUpdateState: DesktopUpdateState | null = null;

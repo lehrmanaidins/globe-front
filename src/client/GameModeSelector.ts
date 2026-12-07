@@ -49,7 +49,6 @@ import { UsernameInput } from "./UsernameInput";
 import {
   calculateServerTimeOffset,
   getGameModeLabel,
-  getGamesPlayed,
   getSecondsUntilServerTimestamp,
   reloadForUpdate,
   renderDuration,
@@ -63,13 +62,6 @@ const PRIMARY_ACTION =
 const SECONDARY_ACTION =
   "bg-surface hover:brightness-[1.08] active:brightness-[0.95] hover:scale-105 hover:shadow-[var(--shadow-action-card-hover)]";
 const DISABLED = "opacity-50 cursor-not-allowed pointer-events-none";
-/** Tutorial card: the panel's gold, dark text for contrast. */
-const TUTORIAL_ACTION =
-  "bg-cyber-yellow hover:bg-yellow-300 active:bg-cyber-yellow/80 !text-gray-900 hover:scale-y-105 hover:scale-x-[1.01]";
-
-/** The Tutorial card shows beside Solo until the player has played this many games. */
-const TUTORIAL_CARD_MAX_GAMES = 5;
-
 /**
  * THE REACHABILITY RULE (OPE-439). Stated once, here; every other call site
  * in this feature points back at this comment rather than restating it.
@@ -698,7 +690,7 @@ export class GameModeSelector extends LitElement {
 
     // DOM is in phone order; sm+ places the same elements onto a grid and
     // reading-flow keeps focus order following the rows (Chromium only).
-    // On compact screens (styles.css) Solo/Tutorial sit under the hero card only,
+    // On compact screens (styles.css) Solo sits under the hero card only,
     // and the lobby column runs down beside them, so its two cards get that height.
     return html`
       <div
@@ -714,17 +706,6 @@ export class GameModeSelector extends LitElement {
               PRIMARY_ACTION,
             )}
           </div>
-          ${
-            getGamesPlayed() < TUTORIAL_CARD_MAX_GAMES
-              ? html`<div class="flex-1">
-                  ${this.renderSmallActionCard(
-                    translateText("main.tutorial"),
-                    this.startTutorial,
-                    TUTORIAL_ACTION,
-                  )}
-                </div>`
-              : nothing
-          }
         </div>
         <div
           class="grid grid-cols-3 gap-4 sm:compact:gap-3 h-14 sm:col-span-2 sm:row-start-3"
@@ -895,13 +876,6 @@ export class GameModeSelector extends LitElement {
         document.querySelector("single-player-modal") as SinglePlayerModal
       )?.open();
     });
-  };
-
-  // Handled in Main, which also serves the help page's tutorial button.
-  private startTutorial = () => {
-    if (this.inLobby) return;
-    if (!this.validateUsername()) return;
-    document.dispatchEvent(new CustomEvent("start-tutorial"));
   };
 
   private openHostLobby = () => {

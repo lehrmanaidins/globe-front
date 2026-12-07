@@ -38,8 +38,6 @@ export const categoryOrder = [
   "countries",
   "cosmic",
   "fictional",
-  "arcade",
-  "tournament",
 ];
 
 const modifierKeys = [

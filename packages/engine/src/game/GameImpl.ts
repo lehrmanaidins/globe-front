@@ -1088,22 +1088,15 @@ export class GameImpl implements Game {
   }
 
   neighborsWithDiag(tile: TileRef): TileRef[] {
-    const x = this.x(tile);
-    const y = this.y(tile);
+    // dx-major, (-1,-1) to (1,1), via offset so a globe folds over cube
+    // edges (offset is -1 off a flat map's edge). At a cube corner two
+    // offsets fold onto one tile: it is listed once.
     const ns: TileRef[] = [];
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
         if (dx === 0 && dy === 0) continue; // Skip the center tile
-        const newX = x + dx;
-        const newY = y + dy;
-        if (
-          newX >= 0 &&
-          newX < this._width &&
-          newY >= 0 &&
-          newY < this._height
-        ) {
-          ns.push(this._map.ref(newX, newY));
-        }
+        const t = this._map.offset(tile, dx, dy);
+        if (t >= 0 && t !== tile && !ns.includes(t)) ns.push(t);
       }
     }
     return ns;
@@ -1697,6 +1690,18 @@ export class GameImpl implements Game {
   }
   forEachTile(fn: (tile: TileRef) => void): void {
     return this._map.forEachTile(fn);
+  }
+  offset(ref: TileRef, dx: number, dy: number): TileRef {
+    return this._map.offset(ref, dx, dy);
+  }
+  delta(from: TileRef, to: TileRef): readonly [number, number] {
+    return this._map.delta(from, to);
+  }
+  cubeFaceSize(): number {
+    return this._map.cubeFaceSize();
+  }
+  isFaceEdge(ref: TileRef): boolean {
+    return this._map.isFaceEdge(ref);
   }
   manhattanDist(c1: TileRef, c2: TileRef): number {
     return this._map.manhattanDist(c1, c2);

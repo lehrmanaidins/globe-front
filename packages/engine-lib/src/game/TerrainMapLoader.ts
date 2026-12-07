@@ -133,5 +133,6 @@ export async function genTerrainFromBin(
     mapData.height,
     data,
     mapData.num_land_tiles,
+    mapData.cube_face ?? 0,
   );
 }

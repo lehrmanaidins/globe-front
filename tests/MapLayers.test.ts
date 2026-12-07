@@ -124,7 +124,7 @@ describe("Map layer feature", () => {
         id: "Test",
         name: "Test",
         translation_key: "map.test",
-        categories: ["arcade"],
+        categories: ["world"],
         nations: [],
         layers: entries,
       });
@@ -189,7 +189,7 @@ describe("Map layer feature", () => {
         vi.fn(async (id: string) => ({ id }) as unknown as ImageBitmap),
       );
       const images = await loadLayerImages(
-        GameMapType.China,
+        GameMapType.WorldSmall,
         GameMapSize.Normal,
         loader,
         layers,
@@ -204,7 +204,7 @@ describe("Map layer feature", () => {
         vi.fn(async (id: string) => ({ id }) as unknown as ImageBitmap),
       );
       const images = await loadLayerImages(
-        GameMapType.China,
+        GameMapType.WorldSmall,
         GameMapSize.Compact,
         loader,
         layers,
@@ -221,7 +221,7 @@ describe("Map layer feature", () => {
         return { id } as unknown as ImageBitmap;
       });
       const images = await loadLayerImages(
-        GameMapType.China,
+        GameMapType.WorldSmall,
         GameMapSize.Normal,
         loader,
         layers,
@@ -289,7 +289,7 @@ describe("Map layer feature", () => {
     test("accepts layers without alpha (undefined)", async () => {
       const files = makeFiles(
         [{ id: "noalpha", placement: "land" }],
-        GameMapType.Europe,
+        GameMapType.WorldLarge,
       );
       const data = await loadTerrainMap(files);
       expect(data.layers).toHaveLength(1);

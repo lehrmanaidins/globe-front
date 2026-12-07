@@ -8,6 +8,7 @@ import {
   buildPreviewMap,
   getPreviewRailLoop,
   PREVIEW_MAP_H,
+  PREVIEW_MAP_PATH,
   PREVIEW_MAP_W,
   PREVIEW_RAIL_STATIONS,
   PREVIEW_SCENE,
@@ -31,15 +32,11 @@ describe("PreviewMap", () => {
     expect(() => buildPreviewMap(new Uint8Array(10))).toThrow();
   });
 
-  it("places every scene on the right kind of Australia terrain", () => {
-    // The real map asset: scene anchors are fixed tile coords, so a re-export
-    // of the map that moves a coastline must show up here, not in the store.
-    const bin = readFileSync("resources/maps/australia/map4x.bin");
-    const manifest = JSON.parse(
-      readFileSync("resources/maps/australia/manifest.json", "utf8"),
-    );
-    expect(manifest.map4x.width).toBe(PREVIEW_MAP_W);
-    expect(manifest.map4x.height).toBe(PREVIEW_MAP_H);
+  it("places every scene on the right kind of preview terrain", () => {
+    // The real asset: scene anchors are fixed tile coords, so a re-export of
+    // the map that moves a coastline must show up here, not in the store.
+    const bin = readFileSync(`resources/${PREVIEW_MAP_PATH}`);
+    expect(bin.length).toBe(PREVIEW_MAP_W * PREVIEW_MAP_H);
     const map = buildPreviewMap(new Uint8Array(bin));
     const isLand = (x: number, y: number) =>
       (map.terrainBytes[previewTileRef(x, y)] & 0x80) !== 0;

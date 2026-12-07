@@ -68,7 +68,7 @@ describe("scenario lobbies", () => {
     const game = makeGame({
       config: {
         gameType: GameType.Private,
-        gameMap: GameMapType.Europe,
+        gameMap: GameMapType.WorldSmall,
         gameMapSize: GameMapSize.Compact,
         gameMode: opts.gameMode ?? GameMode.FFA,
         maxPlayers: 20,
@@ -144,7 +144,7 @@ describe("scenario lobbies", () => {
     const { client: player } = join(game, "p2");
     expect(setScenario(game, player, SCENARIO)).toBe(403);
     expect(game.hasScenario()).toBe(false);
-    expect(game.gameConfig.gameMap).toBe(GameMapType.Europe);
+    expect(game.gameConfig.gameMap).toBe(GameMapType.WorldSmall);
   });
 
   it("refuses a scenario with fewer nations than players", () => {
@@ -213,7 +213,7 @@ describe("scenario lobbies", () => {
 
     expect(setScenario(game, host, null)).toBe(200);
     expect(game.hasScenario()).toBe(false);
-    expect(game.gameConfig.gameMap).toBe(GameMapType.Europe);
+    expect(game.gameConfig.gameMap).toBe(GameMapType.WorldSmall);
     expect(game.gameConfig.gameMapSize).toBe(GameMapSize.Compact);
     expect(game.gameConfig.maxPlayers).toBe(20);
     expect(game.gameInfo().scenario).toBeUndefined();

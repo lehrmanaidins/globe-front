@@ -7,11 +7,15 @@ import {
 } from "../../src/client/TransformHandler";
 import type { GameView } from "../../src/client/view";
 
+// A flat (non-globe) map, as the camera maths below assume.
+const flatMap = () => 0;
+
 function makeHandler() {
   const game = {
     width: () => 400,
     height: () => 400,
     myPlayer: () => null,
+    cubeFaceSize: flatMap,
   } as unknown as GameView;
   const eventBus = new EventBus();
   const handler = new TransformHandler(
@@ -44,7 +48,11 @@ describe("TransformHandler", () => {
       let rect = { left: 0, top: 0, width: 390, height: 844 };
       canvas.getBoundingClientRect = () => rect as DOMRect;
       const handler = new TransformHandler(
-        { width: () => 400, height: () => 400 } as unknown as GameView,
+        {
+          width: () => 400,
+          height: () => 400,
+          cubeFaceSize: flatMap,
+        } as unknown as GameView,
         new EventBus(),
         canvas,
       );

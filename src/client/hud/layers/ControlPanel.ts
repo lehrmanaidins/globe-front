@@ -21,8 +21,6 @@ import { GameView } from "../../view";
 import { PlayerView } from "../../view/PlayerView";
 import "../../components/OfIcon";
 import { TICKS_PER_SECOND, ticksToSeconds } from "../GameTicks";
-import { OnboardingLowTroopsEvent } from "../Onboarding";
-import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
 // Safari before 17 has no popovers; the gold gain pop falls back to sitting
 // inside the gold box there.
 const supportsPopover = "showPopover" in HTMLElement.prototype;
@@ -44,10 +42,7 @@ const BAR_TEXT_SHADOW = "drop-shadow-[0_1px_1px_rgba(0,0,0,0.8)]";
 // The well is darker than the panel on purpose: it keeps the white numbers
 // readable over a bright map when the HUD is see-through.
 const TRACK = "rounded-sm border bg-black/40";
-const TRACK_BORDER = {
-  calm: "border-transparent",
-  alert: "border-red-500",
-} as const;
+const TRACK_BORDER = "border-transparent";
 const TROOP_FILL = "bg-malibu-blue";
 const TROOPS_OUT = "bg-sky-300";
 // Below lg the count at the start and the max at the end, with the rate in
@@ -162,8 +157,6 @@ export class ControlPanel extends LitElement implements Controller {
   private _goldPending = 0n;
   private _goldPopSeq = 0;
 
-  @state()
-  private _tutorialHighlight: TutorialHighlight | null = null;
   /**
    * The attack ratio slider's popup is open. In portrait on phones the slider
    * sits behind a button, since dragging it along the bottom edge swiped
@@ -171,9 +164,6 @@ export class ControlPanel extends LitElement implements Controller {
    */
   @state()
   private _ratioPopupOpen = false;
-  /** The onboarding tutorial's low-troops warning is up: flash the bar. */
-  @state()
-  private _lowTroopsAlert = false;
 
   /** The trend the rate chip shows, and the ticks in a row against it. */
   private _rateTrendUp = true;
@@ -234,12 +224,6 @@ export class ControlPanel extends LitElement implements Controller {
     const gen = ++this.initGeneration;
     this.attackRatio = new UserSettings().attackRatio();
     this.uiState.attackRatio = this.attackRatio;
-    this.onBus(TutorialHighlightEvent, (e) => {
-      this._tutorialHighlight = e.target;
-    });
-    this.onBus(OnboardingLowTroopsEvent, (e) => {
-      this._lowTroopsAlert = e.low;
-    });
     this.onBus(AttackRatioEvent, (event) => {
       let newAttackRatio = this.attackRatio + event.attackRatio / 100;
 
@@ -377,7 +361,7 @@ export class ControlPanel extends LitElement implements Controller {
   }
 
   // A popover, so it's drawn in the top layer: the events display and the
-  // tutorial panel sit above this panel (so the portrait unit bar doesn't
+  // unit bar sit above this panel (so the portrait unit bar doesn't
   // cover them) and would otherwise hide the pop. `updated` lays it over the
   // gold chip, so the pop's offsets work from the chip as they would inside it.
   private renderGoldPop() {
@@ -616,8 +600,6 @@ export class ControlPanel extends LitElement implements Controller {
     this._nearbyPlayerIDs.clear();
     this._lastAttackTickByTarget.clear();
     this._notification = null;
-    this._tutorialHighlight = null;
-    this._lowTroopsAlert = false;
     this._ratioPopupOpen = false;
     this._borderRefreshCounter = 0;
     this._borderGeneration++;
@@ -686,17 +668,10 @@ export class ControlPanel extends LitElement implements Controller {
     return html`
       <div
         data-troop-bar
-        ?data-alert=${this._lowTroopsAlert}
         ?data-attacking=${this._attackingTroops > 0}
-        class="relative h-6 min-w-0 lg:col-start-2 lg:row-start-1 ${this.tutorialHighlightClass(
-          "troops",
-        )}"
+        class="relative h-6 min-w-0 lg:col-start-2 lg:row-start-1"
       >
-        <div
-          class="absolute inset-0 overflow-hidden ${TRACK} ${
-            this._lowTroopsAlert ? TRACK_BORDER.alert : TRACK_BORDER.calm
-          }"
-        >
+        <div class="absolute inset-0 overflow-hidden ${TRACK} ${TRACK_BORDER}">
           <div
             class="absolute inset-y-0 left-0 w-full origin-left transition-transform duration-200 ease-out ${TROOP_FILL}"
             style="transform: scaleX(${greenPercent / 100});"
@@ -707,13 +682,6 @@ export class ControlPanel extends LitElement implements Controller {
               orangePercent / 100
             });"
           ></div>
-          ${
-            this._lowTroopsAlert
-              ? html`<div
-                  class="troop-bar-alert absolute inset-0 bg-red-600"
-                ></div>`
-              : nothing
-          }
         </div>
         <div
           class="relative flex h-6 items-center overflow-hidden lg:overflow-visible ${TROOPS_LINE}"
@@ -728,9 +696,7 @@ export class ControlPanel extends LitElement implements Controller {
           <span
             data-troop-rate
             data-rate-trend=${trend}
-            class="shrink-0 ${CHIP} ${RATE} ${RATE_TREND[trend]} ${this.tutorialHighlightClass(
-              "troop_rate",
-            )}"
+            class="shrink-0 ${CHIP} ${RATE} ${RATE_TREND[trend]}"
           >
             <span class="lg:hud-caps">${rate}</span>
           </span>
@@ -746,10 +712,6 @@ export class ControlPanel extends LitElement implements Controller {
         </div>
       </div>
     `;
-  }
-
-  private tutorialHighlightClass(target: TutorialHighlight): string {
-    return this._tutorialHighlight === target ? "tutorial-highlight" : "";
   }
 
   private renderNotification() {
@@ -785,9 +747,7 @@ export class ControlPanel extends LitElement implements Controller {
     return html`
       <span
         data-gold
-        class="relative shrink-0 lg:col-start-3 lg:row-start-1 ${CHIP} ${GOLD} ${this.tutorialHighlightClass(
-          "gold",
-        )}"
+        class="relative shrink-0 lg:col-start-3 lg:row-start-1 ${CHIP} ${GOLD}"
         translate="no"
       >
         ${this.renderGoldPop()}
@@ -830,9 +790,7 @@ export class ControlPanel extends LitElement implements Controller {
   private renderRatioSlider() {
     return html`
       <div
-        class="relative min-w-0 side-bar:hidden lg:col-span-2 lg:col-start-2 lg:row-start-2 ${SLIDER} ${this.tutorialHighlightClass(
-          "attack_ratio",
-        )}"
+        class="relative min-w-0 side-bar:hidden lg:col-span-2 lg:col-start-2 lg:row-start-2 ${SLIDER}"
         translate="no"
       >
         ${this.renderRatioRange()}
@@ -891,7 +849,7 @@ export class ControlPanel extends LitElement implements Controller {
         })}
         class="hidden items-center side-bar:flex ${RATIO_BUTTON} ${
           RATIO_BUTTON_STATE[this._ratioPopupOpen ? "open" : "closed"]
-        } ${this.tutorialHighlightClass("attack_ratio")}"
+        }"
         translate="no"
         @click=${() => (this._ratioPopupOpen = !this._ratioPopupOpen)}
       >

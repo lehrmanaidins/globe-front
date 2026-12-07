@@ -20,6 +20,7 @@ import {
   equippedCosmetics,
   storeRouteFor,
 } from "../EquippedCosmetics";
+import { storeEnabled } from "../StoreSwitch";
 import { translateText } from "../Utils";
 import { type LoadoutItem, loadoutItems } from "./card/LoadoutItems";
 import type { PlayerCardView } from "./card/PlayerCardModel";
@@ -90,6 +91,7 @@ export class EquippedCosmeticsRow extends LitElement {
   }
 
   private openStore(equipped: EquippedCosmetic) {
+    if (!storeEnabled()) return;
     const route = storeRouteFor(equipped);
     if (route === null) return;
     window.open(
@@ -143,7 +145,7 @@ export class EquippedCosmeticsRow extends LitElement {
 
   private renderTile(equipped: EquippedCosmetic): TemplateResult {
     const name = this.displayName(equipped);
-    const buyable = storeRouteFor(equipped) !== null;
+    const buyable = storeEnabled() && storeRouteFor(equipped) !== null;
     const rarity = equipped.resolved?.cosmetic?.rarity ?? "";
     const ring = rarityRing[rarity] ?? "ring-white/15";
     const label = buyable

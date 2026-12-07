@@ -76,8 +76,6 @@ export function enemyLandBlastCoverage(
 ): number {
   const { inner, outer } = game.config().nukeMagnitudes(nukeType);
   const step = Math.max(1, Math.floor(outer / 10));
-  const cx = game.x(center);
-  const cy = game.y(center);
   let total = 0;
   let enemyLand = 0;
   for (let dy = -outer; dy <= outer; dy += step) {
@@ -86,9 +84,11 @@ export function enemyLandBlastCoverage(
       if (distSquared > outer * outer) continue;
       const weight = distSquared <= inner * inner ? 2 : 1;
       total += weight;
-      if (!game.isValidCoord(cx + dx, cy + dy)) continue;
+      // Offsets fold over cube edges on a globe; -1 off a flat map.
+      const t = game.offset(center, dx, dy);
+      if (t < 0) continue;
       // Water, fallout and unowned land have no player owner
-      const owner = game.owner(game.ref(cx + dx, cy + dy));
+      const owner = game.owner(t);
       if (owner.isPlayer() && !player.isFriendly(owner, true)) {
         enemyLand += weight;
       }
@@ -103,19 +103,18 @@ export function circleTiles(
   center: TileRef,
   radius: number,
 ): TileRef[] {
-  const cx = game.x(center);
-  const cy = game.y(center);
   const tiles: TileRef[] = [];
-  const add = (x: number, y: number) => {
-    if (game.isValidCoord(x, y)) tiles.push(game.ref(x, y));
+  const add = (dx: number, dy: number) => {
+    const t = game.offset(center, dx, dy);
+    if (t >= 0) tiles.push(t);
   };
   // Stepping along both axes leaves no gaps where the circle is steep
   for (let d = -radius; d <= radius; d++) {
     const e = Math.floor(Math.sqrt(radius * radius - d * d));
-    add(cx + d, cy + e);
-    add(cx + d, cy - e);
-    add(cx + e, cy + d);
-    add(cx - e, cy + d);
+    add(d, e);
+    add(d, -e);
+    add(e, d);
+    add(-e, d);
   }
   return tiles;
 }
@@ -156,13 +155,12 @@ export function blastHitsFriendly(
       .map((p) => p.smallID()),
   );
   const outer = radius + margin;
-  const cx = game.x(center);
-  const cy = game.y(center);
   for (let dy = -outer; dy <= outer; dy++) {
     for (let dx = -outer; dx <= outer; dx++) {
       if (dx * dx + dy * dy > outer * outer) continue;
-      if (!game.isValidCoord(cx + dx, cy + dy)) continue;
-      const ownerId = game.ownerID(game.ref(cx + dx, cy + dy));
+      const t = game.offset(center, dx, dy);
+      if (t < 0) continue;
+      const ownerId = game.ownerID(t);
       if (sparedIds.has(ownerId)) return true;
     }
   }

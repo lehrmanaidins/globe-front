@@ -1,3 +1,4 @@
+import type { CubeTopology } from "../game/CubeTopology";
 import {
   KIND,
   KIND_LAND,
@@ -45,6 +46,11 @@ export interface DeriveOptions {
    * place; the engine passes its own to record the changes.
    */
   set?: (tile: number, value: number) => void;
+  /**
+   * The globe's cube grid, when the map is one: neighbours then fold over
+   * cube edges (deriveTerrainCube), by the same rules.
+   */
+  cube?: CubeTopology;
 }
 
 /**
@@ -65,6 +71,10 @@ export function deriveTerrain(
   h: number,
   options: DeriveOptions = {},
 ): void {
+  if (options.cube !== undefined) {
+    deriveTerrainCube(terrain, w, h, options.cube, options);
+    return;
+  }
   const total = w * h;
   const dist = options.dist ?? new Uint16Array(total);
   const queue = new Int32Array(total);
@@ -243,4 +253,138 @@ function fillWaterBody(
     }
   }
   return { size, coast: coast !== 0, key };
+}
+
+/**
+ * deriveTerrain on a globe's cube atlas: the same rules, with each tile's
+ * neighbours from the cube (folded over its edges) and plain flood fills
+ * instead of scan lines. Void tiles are left as they are.
+ */
+function deriveTerrainCube(
+  terrain: Uint8Array,
+  w: number,
+  h: number,
+  cube: CubeTopology,
+  options: DeriveOptions,
+): void {
+  const total = w * h;
+  const dist = options.dist ?? new Uint16Array(total);
+  const queue = new Int32Array(total);
+  const around = new Uint8Array(total);
+  const nb = new Int32Array(4);
+  dist.fill(0);
+  let tail = 0;
+  for (let t = 0; t < total; t++) {
+    if (cube.isVoid(t)) continue;
+    const k = cube.neighbors4(t, nb);
+    let m = 0;
+    for (let i = 0; i < k; i++) m |= KIND_BIT[terrain[nb[i]]];
+    around[t] = m;
+    if (KIND_BIT[terrain[t]] === WATER && (m & LAND) !== 0) {
+      dist[t] = 1;
+      queue[tail++] = t;
+    }
+  }
+
+  for (let head = 0; head < tail; head++) {
+    const t = queue[head];
+    const d = dist[t];
+    if (d >= MAX_DEPTH_DISTANCE) continue;
+    const k = cube.neighbors4(t, nb);
+    for (let i = 0; i < k; i++) {
+      const n = nb[i];
+      if (KIND_BIT[terrain[n]] === WATER && dist[n] === 0) {
+        dist[n] = d + 1;
+        queue[tail++] = n;
+      }
+    }
+  }
+
+  const fill = (start: number, bit: number) => {
+    let size = 0;
+    let coast = 0;
+    let key = Infinity;
+    dist[start] |= bit;
+    queue[0] = start;
+    let qt = 1;
+    for (let head = 0; head < qt; head++) {
+      const t = queue[head];
+      size++;
+      coast |= around[t] & LAND;
+      const x = t % w;
+      key = Math.min(key, x * h + (t - x) / w);
+      const k = cube.neighbors4(t, nb);
+      for (let i = 0; i < k; i++) {
+        const n = nb[i];
+        if (KIND_BIT[terrain[n]] === WATER && (dist[n] & bit) === 0) {
+          dist[n] |= bit;
+          queue[qt++] = n;
+        }
+      }
+    }
+    return { size, coast: coast !== 0, key };
+  };
+
+  let ocean = -1;
+  let oceanSize = 0;
+  let oceanKey = 0;
+  const coastless: number[] = [];
+  for (let start = 0; start < total; start++) {
+    if (KIND[terrain[start]] !== KIND_WATER) continue;
+    if ((dist[start] & SEEN) !== 0) continue;
+    const body = fill(start, SEEN);
+    if (!body.coast) coastless.push(start);
+    if (
+      body.size > oceanSize ||
+      (body.size === oceanSize && body.key < oceanKey)
+    ) {
+      ocean = start;
+      oceanSize = body.size;
+      oceanKey = body.key;
+    }
+  }
+  for (const start of coastless) fill(start, COASTLESS);
+  if (ocean >= 0) fill(ocean, IN_OCEAN);
+
+  const set =
+    options.set ??
+    ((t: number, value: number) => {
+      terrain[t] = value;
+    });
+  const sourceTerrain = options.source?.terrain ?? null;
+  const sw = options.source?.width ?? 0;
+  for (let t = 0; t < total; t++) {
+    if (cube.isVoid(t)) continue;
+    const b = terrain[t];
+    const m = around[t];
+    const kind = KIND[b];
+    let value = b & (LAND_BIT | MAGNITUDE_MASK);
+    if (kind === KIND_WATER) {
+      const d = dist[t];
+      if ((m & IMPASSABLE) !== 0) {
+        value = IMPASSABLE_NEIGHBOR_DEPTH;
+      } else if ((d & COASTLESS) !== 0) {
+        value = 0;
+        if (sourceTerrain !== null) {
+          const x = t % w;
+          const y = (t - x) / w;
+          const s = y * 2 * sw + x * 2;
+          for (const src of [s, s + sw, s + 1, s + sw + 1]) {
+            if ((sourceTerrain[src] & LAND_BIT) === 0) {
+              value = sourceTerrain[src] & MAGNITUDE_MASK;
+              break;
+            }
+          }
+        }
+      } else {
+        const reached = d & DIST_MASK;
+        value = reached === 0 ? MAGNITUDE_MASK : reached >> 1;
+      }
+      if ((d & IN_OCEAN) !== 0) value |= OCEAN_BIT;
+      if ((m & LAND) !== 0) value |= SHORELINE_BIT;
+    } else if (kind === KIND_LAND && (m & WATER) !== 0) {
+      value |= SHORELINE_BIT;
+    }
+    if (value !== b) set(t, value);
+  }
 }

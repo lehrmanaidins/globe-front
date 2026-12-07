@@ -24,12 +24,7 @@ const allMapKeys = Object.keys(GameMapType) as GameMapName[];
 
 // Maps whose folder isn't their name without spaces and punctuation; the
 // site Worker's link previews list them in infra `src/site/lib/GameMeta.ts`.
-const PREVIEW_FOLDER_EXCEPTIONS: Set<GameMapName> = new Set([
-  "Tourney1",
-  "Tourney2",
-  "Tourney3",
-  "Tourney4",
-]);
+const PREVIEW_FOLDER_EXCEPTIONS: Set<GameMapName> = new Set<GameMapName>([]);
 
 // Keys in the en.json "map" section that are UI strings, not map names.
 // "scenario" names a scenario editor's Custom map, not a stock one.

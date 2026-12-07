@@ -1,3 +1,4 @@
+import type { CubeTopology } from "../game/CubeTopology";
 import {
   IMPASSABLE_BYTE,
   KIND,
@@ -24,13 +25,20 @@ export interface RemovedBody {
  * among them, which orders the bodies as the generator's column-by-column
  * scan finds them.
  */
-function findBodies(terrain: Uint8Array, w: number, h: number, kind: number) {
+function findBodies(
+  terrain: Uint8Array,
+  w: number,
+  h: number,
+  kind: number,
+  cube?: CubeTopology,
+) {
   const n = w * h;
   const label = new Int32Array(n).fill(-1);
   const order = new Int32Array(n);
   const start: number[] = [];
   const size: number[] = [];
   const key: number[] = [];
+  const nb = new Int32Array(4);
   let tail = 0;
   for (let i = 0; i < n; i++) {
     if (KIND[terrain[i]] !== kind || label[i] !== -1) continue;
@@ -44,6 +52,17 @@ function findBodies(terrain: Uint8Array, w: number, h: number, kind: number) {
       const x = c % w;
       const y = (c - x) / w;
       minKey = Math.min(minKey, x * h + y);
+      if (cube !== undefined) {
+        const k = cube.neighbors4(c, nb);
+        for (let m = 0; m < k; m++) {
+          const t = nb[m];
+          if (KIND[terrain[t]] === kind && label[t] === -1) {
+            label[t] = id;
+            order[tail++] = t;
+          }
+        }
+        continue;
+      }
       if (x > 0 && KIND[terrain[c - 1]] === kind && label[c - 1] === -1) {
         label[c - 1] = id;
         order[tail++] = c - 1;
@@ -83,9 +102,16 @@ export function removeSmallBodies(
   h: number,
   kind: number,
   minSize: number,
-  options: { keepOcean?: boolean; elevation?: Uint8Array } = {},
+  options: {
+    keepOcean?: boolean;
+    elevation?: Uint8Array;
+    /** The globe's cube grid, when the map is one. */
+    cube?: CubeTopology;
+  } = {},
 ): RemovedBody[] {
-  const bodies = findBodies(terrain, w, h, kind);
+  const cube = options.cube;
+  const bodies = findBodies(terrain, w, h, kind, cube);
+  const nb = new Int32Array(4);
   const count = bodies.size.length;
   let ocean = -1;
   if (options.keepOcean) {
@@ -124,6 +150,11 @@ export function removeSmallBodies(
     };
     for (let k = 0; k < tiles.length; k++) {
       const c = tiles[k];
+      if (cube !== undefined) {
+        const n = cube.neighbors4(c, nb);
+        for (let m = 0; m < n; m++) visit(nb[m]);
+        continue;
+      }
       const x = c % w;
       if (x > 0) visit(c - 1);
       if (x < w - 1) visit(c + 1);

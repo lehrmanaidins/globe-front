@@ -52,7 +52,6 @@ import {
 } from "./hud/HudModal";
 import { GameHealthIndicators } from "./hud/layers/GameHealthIndicators";
 import { goldRateTracker } from "./hud/layers/lib/GoldRateTracker";
-import { OnboardingOverlay } from "./hud/layers/OnboardingOverlay";
 import { UnitDisplay } from "./hud/layers/UnitDisplay";
 import { showInGameAlert } from "./InGameModal";
 import {
@@ -673,6 +672,7 @@ function createWebGLView(
         // but the NamePass / palette / relation matrix all need a static upper
         // bound at construction time.
         maxPlayers: 1024,
+        cubeFace: gameMap.cubeFaceSize(),
       },
       terrainSource,
       palette,
@@ -1081,12 +1081,6 @@ async function createClientGame(
     ) as UnitDisplay | null;
     if (unitDisplay) {
       unitDisplay.inputHandler = inputHandler;
-    }
-    const onboardingOverlay = document.querySelector(
-      "onboarding-overlay",
-    ) as OnboardingOverlay | null;
-    if (onboardingOverlay) {
-      onboardingOverlay.inputHandler = inputHandler;
     }
 
     return new ClientGameRunner(

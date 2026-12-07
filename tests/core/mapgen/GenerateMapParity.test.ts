@@ -18,11 +18,8 @@ const SMALL = new Set([
   "plains",
   "big_plains",
   "world",
-  "sierpinski",
   "tutorial",
-  "warshipwarship",
-  "thebox",
-  "onion",
+  "bosphorusstraits",
 ]);
 const ALL = process.env.MAPGEN_PARITY === "all";
 

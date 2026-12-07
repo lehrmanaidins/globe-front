@@ -8,3 +8,9 @@ import "./domTeardown";
 // ServerEnv.gitCommit() throws when unset; the dev server sets GIT_COMMIT=DEV,
 // so tests exercising server code (e.g. the lobby feed) mirror that.
 process.env.GIT_COMMIT ??= "DEV";
+
+// The store is switched off in the game (src/client/StoreSwitch.ts) but its
+// code is kept for a store of this game's own; its tests run with it on.
+// tests/client/StoreSwitch.test.ts checks the off state.
+import { storeSwitch } from "../src/client/StoreSwitch";
+storeSwitch.enabled = true;

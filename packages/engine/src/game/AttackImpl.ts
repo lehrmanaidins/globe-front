@@ -149,10 +149,18 @@ export class AttackImpl implements Attack {
       let sumY = 0;
       let count = 0;
 
+      // On a globe, positions are measured from the cluster's first tile
+      // (a cluster can straddle cube faces); a flat map keeps map x/y.
+      const globe = map.cubeFaceSize() > 0;
+      const px = (t: TileRef) =>
+        globe ? map.delta(startTile, t)[0] : map.x(t);
+      const py = (t: TileRef) =>
+        globe ? map.delta(startTile, t)[1] : map.y(t);
+
       while (qi < queue.length) {
         const t = queue[qi++];
-        sumX += map.x(t);
-        sumY += map.y(t);
+        sumX += px(t);
+        sumY += py(t);
         count++;
 
         this._mg.forEachNeighborWithDiag(t, (neighbor) => {
@@ -171,8 +179,8 @@ export class AttackImpl implements Attack {
       let best = queue[0];
       let bestDist = Infinity;
       for (const t of queue) {
-        const dx = map.x(t) - cx;
-        const dy = map.y(t) - cy;
+        const dx = px(t) - cx;
+        const dy = py(t) - cy;
         const dist = dx * dx + dy * dy;
         if (dist < bestDist) {
           bestDist = dist;

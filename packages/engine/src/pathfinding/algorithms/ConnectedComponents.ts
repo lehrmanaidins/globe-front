@@ -37,6 +37,9 @@ export class ConnectedComponents {
   private parents: number[] = [];
   private maxId = 0;
   private landMarker: number = LAND_MARKER;
+  private readonly nb: TileRef[] = [0, 0, 0, 0];
+  // Globe maps: the flood fill also steps over folded cube edges.
+  private readonly cube: boolean;
 
   constructor(
     private readonly map: GameMap,
@@ -46,6 +49,7 @@ export class ConnectedComponents {
     this.height = map.height();
     this.numTiles = this.width * this.height;
     this.lastRowStart = (this.height - 1) * this.width;
+    this.cube = map.cubeFaceSize() > 0;
   }
 
   /** Labels and union-find state, for game snapshots. */
@@ -182,10 +186,20 @@ export class ConnectedComponents {
       let r1 = 0;
       let r2 = 0;
       let r3 = 0;
-      if (tile >= this.width) r0 = this.rootAt(tile - this.width);
-      if (tile < this.lastRowStart) r1 = this.rootAt(tile + this.width);
-      if (x > 0) r2 = this.rootAt(tile - 1);
-      if (x < this.width - 1) r3 = this.rootAt(tile + 1);
+      if (this.map.isFaceEdge(tile)) {
+        // A globe's folded neighbours, in the same N, S, W, E order.
+        const nb = this.nb;
+        const k = this.map.neighbors4(tile, nb);
+        if (k > 0) r0 = this.rootAt(nb[0]);
+        if (k > 1) r1 = this.rootAt(nb[1]);
+        if (k > 2) r2 = this.rootAt(nb[2]);
+        if (k > 3) r3 = this.rootAt(nb[3]);
+      } else {
+        if (tile >= this.width) r0 = this.rootAt(tile - this.width);
+        if (tile < this.lastRowStart) r1 = this.rootAt(tile + this.width);
+        if (x > 0) r2 = this.rootAt(tile - 1);
+        if (x < this.width - 1) r3 = this.rootAt(tile + 1);
+      }
 
       // Canonical id: smallest non-zero root (deterministic)
       let canon = 0;
@@ -332,10 +346,13 @@ export class ConnectedComponents {
     start: number,
     componentId: number,
   ): void {
-    const queue = this.queue!;
+    let queue = this.queue!;
     let head = 0;
     let tail = 0;
     queue[tail++] = start;
+    const cube = this.cube;
+    const map = this.map;
+    const nb = this.nb;
 
     while (head < tail) {
       const seed = queue[head++]!;
@@ -365,6 +382,22 @@ export class ConnectedComponents {
       for (let x = left; x <= right; x++) {
         ids[x] = componentId;
 
+        // A globe's fill pushes more than the flat bound the queue was
+        // sized for (folded neighbours below): keep room for up to six
+        // pushes. Past a typed array's end a write is silently dropped.
+        if (cube && tail + 6 > queue.length) {
+          if (head > 0) {
+            queue.copyWithin(0, head, tail);
+            tail -= head;
+            head = 0;
+          } else {
+            const grown = new Int32Array(queue.length * 2);
+            grown.set(queue);
+            queue = grown;
+            this.queue = grown;
+          }
+        }
+
         // Check tile above (if not in first row)
         if (x >= this.width) {
           const above = x - this.width;
@@ -378,6 +411,15 @@ export class ConnectedComponents {
           const below = x + this.width;
           if (ids[below] === 0) {
             queue[tail++] = below;
+          }
+        }
+
+        // On a globe, the neighbours over a folded cube edge (the steps
+        // above only reach void there).
+        if (cube && map.isFaceEdge(x)) {
+          const k = map.neighbors4(x, nb);
+          for (let i = 0; i < k; i++) {
+            if (ids[nb[i]] === 0) queue[tail++] = nb[i];
           }
         }
       }

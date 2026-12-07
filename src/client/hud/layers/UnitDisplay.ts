@@ -31,7 +31,6 @@ import {
   translateText,
 } from "../../Utils";
 import { GameView } from "../../view";
-import { TutorialHighlight, TutorialHighlightEvent } from "../Tutorial";
 
 /** Why a unit can or cannot be picked: no gold for it, or something it needs is missing. */
 type BuildState = "ready" | "poor" | "locked";
@@ -45,7 +44,6 @@ interface BuildNeeds {
 
 // Look. Sizes, colours, radii and spacing of each part live here, so a
 // change of look is one edit. The templates below only hold structure.
-// The border is a real one: the tutorial highlight in styles.css recolours it.
 // From lg a tile is at least 44px wide, so the row does not shift when a
 // count goes from 9 to 10, and wider when its count needs it (1.19K), so the
 // count never spills over the tiles beside it. The side padding keeps a wide
@@ -170,7 +168,6 @@ export class UnitDisplay extends LitElement implements Controller {
   private _samLauncher = 0;
   private allDisabled = false;
   private enabledUnitCount = 0;
-  private tutorialMode = false;
   private _hoveredUnitTooltip: {
     unitType: PlayerBuildableUnitType;
     structureKey: string;
@@ -201,7 +198,6 @@ export class UnitDisplay extends LitElement implements Controller {
   // x for the bottom row, y for the side column. Kept for the clamp after the
   // render, since the tooltip cannot be measured before it exists.
   private _tooltipCenter: number | null = null;
-  private tutorialHighlight: PlayerBuildableUnitType | null = null;
   // Whether the build bar has actions hidden off either edge. The fade on that
   // edge tells the player there is more to scroll to.
   private moreActionsStart = false;
@@ -225,39 +221,14 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   init() {
-    const config = this.game.config();
     const userSettings = new UserSettings();
 
     this.keybinds = userSettings.parsedUserKeybinds();
-
-    this.tutorialMode = config.gameConfig().tutorial ?? false;
-    // The bar is hidden on small screens, where the radial menu builds, but
-    // the onboarding tutorial fires its atom bomb from here on every screen.
-    if (this.tutorialMode) this.classList.remove("hidden");
 
     this.enabledUnitCount = BuildMenus.types.filter((unitType) =>
       this.isUnitDisplayed(unitType),
     ).length;
     this.allDisabled = this.enabledUnitCount === 0;
-
-    const highlightUnits: Partial<
-      Record<TutorialHighlight, PlayerBuildableUnitType>
-    > = {
-      city: UnitType.City,
-      port: UnitType.Port,
-      defense_post: UnitType.DefensePost,
-      factory: UnitType.Factory,
-      warship: UnitType.Warship,
-      silo: UnitType.MissileSilo,
-      atom: UnitType.AtomBomb,
-      hydrogen: UnitType.HydrogenBomb,
-      mirv: UnitType.MIRV,
-      sam: UnitType.SAMLauncher,
-    };
-    this.eventBus.on(TutorialHighlightEvent, (e) => {
-      this.tutorialHighlight = (e.target && highlightUnits[e.target]) ?? null;
-      this.requestUpdate();
-    });
     this.requestUpdate();
   }
 
@@ -700,10 +671,7 @@ export class UnitDisplay extends LitElement implements Controller {
   }
 
   private isUnitDisplayed(unitType: PlayerBuildableUnitType): boolean {
-    return (
-      !this.game.config().isUnitDisabled(unitType) &&
-      (!this.tutorialMode || unitType === UnitType.AtomBomb)
-    );
+    return !this.game.config().isUnitDisabled(unitType);
   }
 
   tick() {
@@ -736,14 +704,6 @@ export class UnitDisplay extends LitElement implements Controller {
       return null;
     }
     if (this.allDisabled) {
-      return null;
-    }
-    // The onboarding tutorial's one build is the atom bomb, fired from the
-    // nation's silo once captured.
-    if (
-      this.tutorialMode &&
-      myPlayer.units(UnitType.MissileSilo).length === 0
-    ) {
       return null;
     }
     const needs = this.buildNeeds();
@@ -878,7 +838,6 @@ export class UnitDisplay extends LitElement implements Controller {
     const selected = this.uiState.ghostStructure === unitType;
     const state = this.buildState(unitType, needs);
     const name = translateText("unit_type." + structureKey);
-    const highlighted = this.tutorialHighlight === unitType;
     // The label stands in for what the tile holds, so the count goes in it.
     const label = [
       name,
@@ -912,7 +871,7 @@ export class UnitDisplay extends LitElement implements Controller {
         <div
           class="${TILE} ${TILE_SELECTION[selected ? "selected" : "idle"]} ${
             hotkey ? "" : KEYLESS.tile
-          } ${highlighted ? "tutorial-highlight" : ""}"
+          }"
           role="button"
           aria-label=${label}
           aria-pressed=${selected}

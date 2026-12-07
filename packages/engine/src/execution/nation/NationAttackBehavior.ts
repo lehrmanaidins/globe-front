@@ -318,16 +318,15 @@ export class NationAttackBehavior extends AiAttackBehavior {
     highInterestOnly: boolean = false,
   ): { tile: TileRef; launch: TileRef } | null {
     if (this.player === null) throw new Error("not initialized");
-    const x = this.game.x(tile);
-    const y = this.game.y(tile);
     const unreachablePlayers = new Set<PlayerID>();
     for (let i = 0; i < 500; i++) {
-      const randX = this.random.nextInt(x - 150, x + 150);
-      const randY = this.random.nextInt(y - 150, y + 150);
-      if (!this.game.isValidCoord(randX, randY)) {
+      // Same draws as nextInt(x - 150, x + 150): nextInt is shift-invariant.
+      const dx = this.random.nextInt(-150, 150);
+      const dy = this.random.nextInt(-150, 150);
+      const randTile = this.game.offset(tile, dx, dy);
+      if (randTile < 0) {
         continue;
       }
-      const randTile = this.game.ref(randX, randY);
       if (!this.game.isLand(randTile)) {
         continue;
       }
@@ -1535,19 +1534,26 @@ export class NationAttackBehavior extends AiAttackBehavior {
     const sailed = (i: number) => (pathed ? i : 0);
 
     const range = this.dangerRange();
+    // Positions from the route's start (GameMap.delta): on a globe the route
+    // can cross cube faces that lie apart in the map's x/y.
+    const origin = route[0] ?? 0;
+    const at = (t: TileRef): [number, number] => {
+      const d = this.game.delta(origin, t);
+      return [d[0], d[1]];
+    };
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
     for (const t of route) {
-      minX = Math.min(minX, this.game.x(t));
-      maxX = Math.max(maxX, this.game.x(t));
-      minY = Math.min(minY, this.game.y(t));
-      maxY = Math.max(maxY, this.game.y(t));
+      const [x, y] = at(t);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
     }
     for (const w of warships) {
-      const wx = this.game.x(w.tile());
-      const wy = this.game.y(w.tile());
+      const [wx, wy] = at(w.tile());
       if (
         wx < minX - range ||
         wx > maxX + range ||

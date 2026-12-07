@@ -139,7 +139,7 @@ const SERVER_MESSAGES: ServerMessage[] = [
   },
   {
     type: "prestart",
-    gameMap: GameMapType.Europe,
+    gameMap: GameMapType.WorldSmall,
     gameMapSize: GameMapSize.Compact,
   },
   { type: "prestart", gameMap: CustomGameMap, gameMapSize: GameMapSize.Normal },

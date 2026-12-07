@@ -1,0 +1,22 @@
+{
+  "cube_face": 64,
+  "map": {
+    "cube_face": 64,
+    "height": 192,
+    "num_land_tiles": 3746,
+    "width": 256
+  },
+  "map16x": {
+    "cube_face": 16,
+    "height": 48,
+    "num_land_tiles": 184,
+    "width": 64
+  },
+  "map4x": {
+    "cube_face": 32,
+    "height": 96,
+    "num_land_tiles": 854,
+    "width": 128
+  },
+  "name": "Globe"
+}

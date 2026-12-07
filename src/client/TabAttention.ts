@@ -9,14 +9,15 @@ const FLASH_INTERVAL_MS = 250;
 // stop flashing rather than blinking in a background tab forever.
 const MAX_FLASH_MS = 2 * 60 * 1000;
 
-// The game's own warship favicon on a white tile. Same pixels and the same
-// padded -2 -2 15 15 framing as Favicon.svg (which has a black tile), so the
-// ship stays the same size and only the background flips between black and
-// white. Inline so it needs no asset pipeline entry.
+// The game's globe favicon (GlobeFrontFavicon.svg) on a white tile instead
+// of a dark one, so only the background flips. Inline so it needs no asset
+// pipeline entry.
 const ALERT_ICON_SVG =
-  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-2 -2 15 15" shape-rendering="crispEdges">` +
-  `<rect x="-2" y="-2" width="15" height="15" fill="#fff"/>` +
-  `<path fill="#0084d1" d="M2 0h4v1h-4zM2 1h4v1h-4zM4 2h4v1h-4zM4 3h4v1h-4zM6 4h4v1h-4zM6 5h4v1h-4zM6 6h4v1h-4zM4 7h4v1h-4zM4 8h4v1h-4zM2 9h4v1h-4zM2 10h4v1h-4z"/>` +
+  `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">` +
+  `<rect width="64" height="64" rx="12" fill="#fff"/>` +
+  `<circle cx="32" cy="32" r="24" fill="#1f6fb2"/>` +
+  `<g fill="none" stroke="#bfe6ff" stroke-width="2.4"><circle cx="32" cy="32" r="24"/>` +
+  `<ellipse cx="32" cy="32" rx="10.5" ry="24"/><path d="M9 24h46M9 40h46"/></g>` +
   `</svg>`;
 const ALERT_ICON_SVG_HREF =
   "data:image/svg+xml," + encodeURIComponent(ALERT_ICON_SVG);

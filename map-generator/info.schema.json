@@ -45,9 +45,7 @@
           "antarctica",
           "countries",
           "cosmic",
-          "fictional",
-          "arcade",
-          "tournament"
+          "fictional"
         ]
       }
     },
@@ -310,6 +308,13 @@
         "required": ["id", "placement"],
         "additionalProperties": false
       }
+    },
+    "cube_face": {
+      "description": "Globe maps: image.png is a cube atlas, 4 x 3 faces this many pixels wide (see CubeTopology).",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991,
+      "multipleOf": 8
     },
     "author": {
       "description": "Map creator.",

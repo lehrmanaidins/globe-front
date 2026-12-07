@@ -28,21 +28,21 @@ describe("MapPlaylist lobby sizes", () => {
   });
 
   it("does not cap large maps at 125 players", async () => {
-    // The Box: 4,194,304 land tiles -> tiers 210/160/105.
+    // A big map: 4,194,304 land tiles -> tiers 210/160/105.
     land.tiles = 4_194_304;
     const random = vi.spyOn(Math, "random");
     const sizes: number[] = [];
     for (const r of [0.1, 0.4, 0.9]) {
       random.mockReturnValue(r);
       sizes.push(
-        await playlist().lobbyMaxPlayers(GameMapType.TheBox, GameMode.FFA),
+        await playlist().lobbyMaxPlayers(GameMapType.WorldSmall, GameMode.FFA),
       );
     }
     expect(sizes).toEqual([210, 160, 105]);
 
     random.mockReturnValue(0.9);
     expect(
-      await playlist().lobbyMaxPlayers(GameMapType.TheBox, GameMode.Team),
+      await playlist().lobbyMaxPlayers(GameMapType.WorldSmall, GameMode.Team),
     ).toBe(158);
   });
 

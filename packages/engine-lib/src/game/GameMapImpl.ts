@@ -8,7 +8,12 @@ import {
   zInt,
   zTiles,
 } from "../snapshot/SnapshotType";
+import { CubeTopology, isCubeAtlas } from "./CubeTopology";
 import { TileSet } from "./TileSet";
+
+// Ring tiles of a cube face (a step can leave the face) and void tiles.
+const SPECIAL_RING = 1;
+const SPECIAL_VOID = 2;
 
 export class GameMapImpl implements GameMap {
   private _numTilesWithFallout = 0;
@@ -28,6 +33,12 @@ export class GameMapImpl implements GameMap {
   // largest maps) and their random-access reads miss cache more often than
   // the division costs.
   private readonly yToRef: Int32Array;
+
+  // Globe maps only (see CubeTopology): the cube, and per tile whether it is
+  // on a face's outer ring or void, the only tiles whose neighbours aren't
+  // the flat grid's. Null on flat maps, which keep the plain arithmetic.
+  private readonly cube: CubeTopology | null = null;
+  private readonly special: Uint8Array | null = null;
 
   // Terrain bits (Uint8Array)
   private static readonly IS_LAND_BIT = 7;
@@ -51,6 +62,7 @@ export class GameMapImpl implements GameMap {
     height: number,
     terrainData: Uint8Array,
     private numLandTiles_: number,
+    cubeFace: number = 0,
   ) {
     if (terrainData.length !== width * height) {
       throw new Error(
@@ -65,7 +77,120 @@ export class GameMapImpl implements GameMap {
     for (let y = 0; y < height; y++) {
       this.yToRef[y] = y * width;
     }
+    if (cubeFace > 0) {
+      if (!isCubeAtlas(width, height, cubeFace)) {
+        throw new Error(
+          `${width}x${height} is not a cube atlas with ${cubeFace}-tile faces`,
+        );
+      }
+      const cube = new CubeTopology(cubeFace);
+      const special = new Uint8Array(width * height);
+      for (let y = 0, t = 0; y < height; y++) {
+        for (let x = 0; x < width; x++, t++) {
+          if (cube.faceOfXY(x, y) < 0) special[t] = SPECIAL_VOID;
+          else if (cube.isSpecial(x, y)) special[t] = SPECIAL_RING;
+        }
+      }
+      this.cube = cube;
+      this.special = special;
+    }
   }
+
+  /** The globe's cube grid, or null on a flat map. */
+  topology(): CubeTopology | null {
+    return this.cube;
+  }
+
+  cubeFaceSize(): number {
+    return this.cube?.n ?? 0;
+  }
+
+  isFaceEdge(ref: TileRef): boolean {
+    return this.special !== null && this.special[ref] !== 0;
+  }
+
+  offset(ref: TileRef, dx: number, dy: number): TileRef {
+    if (this.cube !== null) return this.cube.offset(ref, dx, dy);
+    const x = (ref % this.width_) + dx;
+    const y = ((ref / this.width_) | 0) + dy;
+    if (x < 0 || y < 0 || x >= this.width_ || y >= this.height_) return -1;
+    return this.yToRef[y] + x;
+  }
+
+  private readonly flatDelta: [number, number] = [0, 0];
+
+  delta(from: TileRef, to: TileRef): readonly [number, number] {
+    if (this.cube !== null) return this.cube.delta(from, to);
+    const w = this.width_;
+    this.flatDelta[0] = (to % w) - (from % w);
+    this.flatDelta[1] = ((to / w) | 0) - ((from / w) | 0);
+    return this.flatDelta;
+  }
+
+  /**
+   * A special tile's cardinal neighbours in N, S, W, E order: folded over
+   * cube edges on a face ring, and only other void tiles from void.
+   */
+  private specialNeighbors4(ref: TileRef, out: TileRef[]): number {
+    const cube = this.cube!;
+    if (this.special![ref] === SPECIAL_VOID) {
+      const w = this.width_;
+      const x = ref % w;
+      const sp = this.special!;
+      let n = 0;
+      if (ref >= w && sp[ref - w] === SPECIAL_VOID) out[n++] = ref - w;
+      if (ref < (this.height_ - 1) * w && sp[ref + w] === SPECIAL_VOID)
+        out[n++] = ref + w;
+      if (x !== 0 && sp[ref - 1] === SPECIAL_VOID) out[n++] = ref - 1;
+      if (x !== w - 1 && sp[ref + 1] === SPECIAL_VOID) out[n++] = ref + 1;
+      return n;
+    }
+    out[0] = cube.offset(ref, 0, -1);
+    out[1] = cube.offset(ref, 0, 1);
+    out[2] = cube.offset(ref, -1, 0);
+    out[3] = cube.offset(ref, 1, 0);
+    return 4;
+  }
+
+  // dx-major, as neighbors8() and forEachNeighborWithDiag() order them.
+  private static readonly DIAG_DX = [-1, -1, -1, 0, 0, 1, 1, 1];
+  private static readonly DIAG_DY = [-1, 0, 1, -1, 1, -1, 0, 1];
+
+  /**
+   * A special tile's neighbours including diagonals. At a cube corner only
+   * three faces meet, so a diagonal can fold onto a tile already listed;
+   * it is listed once.
+   */
+  private specialNeighbors8(ref: TileRef, out: TileRef[]): number {
+    if (this.special![ref] === SPECIAL_VOID) {
+      const w = this.width_;
+      const x = ref % w;
+      const sp = this.special!;
+      let n = 0;
+      for (let k = 0; k < 8; k++) {
+        const nx = x + GameMapImpl.DIAG_DX[k];
+        const t = ref + GameMapImpl.DIAG_DY[k] * w + GameMapImpl.DIAG_DX[k];
+        if (nx < 0 || nx >= w || t < 0 || t >= sp.length) continue;
+        if (sp[t] === SPECIAL_VOID) out[n++] = t;
+      }
+      return n;
+    }
+    const cube = this.cube!;
+    let n = 0;
+    for (let k = 0; k < 8; k++) {
+      const t = cube.offset(
+        ref,
+        GameMapImpl.DIAG_DX[k],
+        GameMapImpl.DIAG_DY[k],
+      );
+      let seen = t < 0 || t === ref;
+      for (let m = 0; m < n && !seen; m++) seen = out[m] === t;
+      if (!seen) out[n++] = t;
+    }
+    return n;
+  }
+
+  private readonly scratch8: TileRef[] = new Array<TileRef>(8);
   numTilesWithFallout(): number {
     return this._numTilesWithFallout;
   }
@@ -131,6 +256,12 @@ export class GameMapImpl implements GameMap {
 
   isOceanShore(ref: TileRef): boolean {
     if (!this.isLand(ref)) {
+      return false;
+    }
+    if (this.special !== null && this.special[ref] !== 0) {
+      const out = this.scratch8;
+      const k = this.specialNeighbors4(ref, out);
+      for (let i = 0; i < k; i++) if (this.isOcean(out[i])) return true;
       return false;
     }
     const w = this.width_;
@@ -301,6 +432,24 @@ export class GameMapImpl implements GameMap {
   // Impassable terrain acts like the map edge for enclosure checks: a
   // cluster hugging it cannot be "surrounded" from that side.
   isOnEdgeOfMap(ref: TileRef): boolean {
+    if (this.special !== null) {
+      // A globe has no edge: only impassable terrain counts, and void
+      // (impassable itself) touches nothing else.
+      if (this.special[ref] === SPECIAL_VOID) return true;
+      if (this.special[ref] !== 0) {
+        const out = this.scratch8;
+        const k = this.specialNeighbors4(ref, out);
+        for (let i = 0; i < k; i++) if (this.isImpassable(out[i])) return true;
+        return false;
+      }
+      const w = this.width_;
+      return (
+        this.isImpassable(ref - 1) ||
+        this.isImpassable(ref + 1) ||
+        this.isImpassable(ref - w) ||
+        this.isImpassable(ref + w)
+      );
+    }
     const w = this.width_;
     const x = ref % w;
     if (x === 0 || x === w - 1 || ref < w || ref >= (this.height_ - 1) * w) {
@@ -318,6 +467,13 @@ export class GameMapImpl implements GameMap {
     const w = this.width_;
     const x = ref % w;
     const owner = this.ownerID(ref);
+    if (this.special !== null && this.special[ref] !== 0) {
+      const out = this.scratch8;
+      const k = this.specialNeighbors4(ref, out);
+      for (let i = 0; i < k; i++)
+        if (this.ownerID(out[i]) !== owner) return true;
+      return false;
+    }
     if (x !== 0 && this.ownerID(ref - 1) !== owner) return true;
     if (x !== w - 1 && this.ownerID(ref + 1) !== owner) return true;
     if (ref >= w && this.ownerID(ref - w) !== owner) return true;
@@ -367,6 +523,12 @@ export class GameMapImpl implements GameMap {
   }
 
   neighbors(ref: TileRef): TileRef[] {
+    if (this.special !== null && this.special[ref] !== 0) {
+      const out: TileRef[] = [];
+      out.length = this.specialNeighbors4(ref, this.scratch8);
+      for (let i = 0; i < out.length; i++) out[i] = this.scratch8[i];
+      return out;
+    }
     const neighbors: TileRef[] = [];
     const w = this.width_;
     const x = ref % w;
@@ -380,6 +542,13 @@ export class GameMapImpl implements GameMap {
   }
 
   forEachNeighbor(ref: TileRef, callback: (neighbor: TileRef) => void): void {
+    if (this.special !== null && this.special[ref] !== 0) {
+      // Own buffer: the callback may call back into the map.
+      const out: TileRef[] = [0, 0, 0, 0];
+      const k = this.specialNeighbors4(ref, out);
+      for (let i = 0; i < k; i++) callback(out[i]);
+      return;
+    }
     const w = this.width_;
     const x = ref % w;
 
@@ -390,6 +559,9 @@ export class GameMapImpl implements GameMap {
   }
 
   neighbors4(ref: TileRef, out: TileRef[]): number {
+    if (this.special !== null && this.special[ref] !== 0) {
+      return this.specialNeighbors4(ref, out);
+    }
     const w = this.width_;
     const x = ref % w;
     let n = 0;
@@ -402,6 +574,9 @@ export class GameMapImpl implements GameMap {
   }
 
   neighbors8(ref: TileRef, out: TileRef[]): number {
+    if (this.special !== null && this.special[ref] !== 0) {
+      return this.specialNeighbors8(ref, out);
+    }
     const w = this.width_;
     const x = ref % w;
     const hasN = ref >= w;
@@ -427,6 +602,12 @@ export class GameMapImpl implements GameMap {
     ref: TileRef,
     callback: (neighbor: TileRef) => void,
   ): void {
+    if (this.special !== null && this.special[ref] !== 0) {
+      const out: TileRef[] = new Array<TileRef>(8);
+      const k = this.specialNeighbors8(ref, out);
+      for (let i = 0; i < k; i++) callback(out[i]);
+      return;
+    }
     const w = this.width_;
     const x = ref % w;
     const hasN = ref >= w;
@@ -453,11 +634,19 @@ export class GameMapImpl implements GameMap {
   }
 
   manhattanDist(c1: TileRef, c2: TileRef): number {
+    if (this.cube !== null) {
+      const d = this.cube.delta(c1, c2);
+      return Math.abs(d[0]) + Math.abs(d[1]);
+    }
     return (
       Math.abs(this.x(c1) - this.x(c2)) + Math.abs(this.y(c1) - this.y(c2))
     );
   }
   euclideanDistSquared(c1: TileRef, c2: TileRef): number {
+    if (this.cube !== null) {
+      const d = this.cube.delta(c1, c2);
+      return d[0] * d[0] + d[1] * d[1];
+    }
     const x = this.x(c1) - this.x(c2);
     const y = this.y(c1) - this.y(c2);
     return x * x + y * y;
@@ -467,6 +656,23 @@ export class GameMapImpl implements GameMap {
     radius: number,
     filter?: (tile: TileRef, d2: number) => boolean,
   ): Set<TileRef> {
+    if (this.cube !== null) {
+      // Offsets in the centre's face frame, folded over cube edges. Near a
+      // cube corner two offsets can fold onto one tile; it's added once,
+      // with the first distance found.
+      const tiles = new Set<TileRef>();
+      const r2 = radius * radius;
+      for (let i = -radius; i <= radius; i++) {
+        for (let j = -radius; j <= radius; j++) {
+          const d2 = i * i + j * j;
+          if (d2 > r2) continue;
+          const t = this.cube.offset(tile, i, j);
+          if (t < 0 || tiles.has(t)) continue;
+          if (!filter || filter(t, d2)) tiles.add(t);
+        }
+      }
+      return tiles;
+    }
     const center = { x: this.x(tile), y: this.y(tile) };
     const tiles: Set<TileRef> = new Set<TileRef>();
     const minX = Math.max(0, center.x - radius);
@@ -515,6 +721,12 @@ export class GameMapImpl implements GameMap {
     gen: number,
     filter: (gm: GameMap, tile: TileRef) => boolean,
   ): void {
+    if (this.special !== null && this.special[curr] !== 0) {
+      const out: TileRef[] = [0, 0, 0, 0];
+      const k = this.specialNeighbors4(curr, out);
+      for (let i = 0; i < k; i++) this.tryPushNeighbor(out[i], gen, filter);
+      return;
+    }
     const w = this.width_;
     const x = curr % w;
     if (curr >= w) this.tryPushNeighbor(curr - w, gen, filter);
@@ -756,10 +968,10 @@ export function euclDistFN(
       // shifts the root tile’s coordinates by -0.5 so that its “center”
       // center becomes the corner of four pixels rather than the middle of one pixel.
       // just makes things based off even pixels instead of odd. Used to use 9x9 icons now 10x10 icons etc...
-      const rootX = gm.x(root) - 0.5;
-      const rootY = gm.y(root) - 0.5;
-      const dx = gm.x(n) - rootX;
-      const dy = gm.y(n) - rootY;
+      // Same as x(n) - (x(root) - 0.5), measured on the globe.
+      const d = gm.delta(root, n);
+      const dx = d[0] + 0.5;
+      const dy = d[1] + 0.5;
       return dx * dx + dy * dy <= dist2;
     };
   }
@@ -774,10 +986,9 @@ export function manhattanDistFN(
     return (gm: GameMap, n: TileRef) => gm.manhattanDist(root, n) <= dist;
   } else {
     return (gm: GameMap, n: TileRef) => {
-      const rootX = gm.x(root) - 0.5;
-      const rootY = gm.y(root) - 0.5;
-      const dx = Math.abs(gm.x(n) - rootX);
-      const dy = Math.abs(gm.y(n) - rootY);
+      const d = gm.delta(root, n);
+      const dx = Math.abs(d[0] + 0.5);
+      const dy = Math.abs(d[1] + 0.5);
       return dx + dy <= dist;
     };
   }
@@ -790,16 +1001,16 @@ export function rectDistFN(
 ): (gm: GameMap, tile: TileRef) => boolean {
   if (!center) {
     return (gm: GameMap, n: TileRef) => {
-      const dx = Math.abs(gm.x(n) - gm.x(root));
-      const dy = Math.abs(gm.y(n) - gm.y(root));
+      const d = gm.delta(root, n);
+      const dx = Math.abs(d[0]);
+      const dy = Math.abs(d[1]);
       return dx <= dist && dy <= dist;
     };
   } else {
     return (gm: GameMap, n: TileRef) => {
-      const rootX = gm.x(root) - 0.5;
-      const rootY = gm.y(root) - 0.5;
-      const dx = Math.abs(gm.x(n) - rootX);
-      const dy = Math.abs(gm.y(n) - rootY);
+      const d = gm.delta(root, n);
+      const dx = Math.abs(d[0] + 0.5);
+      const dy = Math.abs(d[1] + 0.5);
       return dx <= dist && dy <= dist;
     };
   }
@@ -825,12 +1036,10 @@ export function isometricDistFN(
     return (gm: GameMap, n: TileRef) => gm.manhattanDist(root, n) <= dist;
   } else {
     return (gm: GameMap, n: TileRef) => {
-      const rootX = gm.x(root) - 0.5;
-      const rootY = gm.y(root) - 0.5;
-
+      const d = gm.delta(root, n);
       return isInIsometricTile(
-        { x: rootX, y: rootY },
-        { x: gm.x(n), y: gm.y(n) },
+        { x: -0.5, y: -0.5 },
+        { x: d[0], y: d[1] },
         0,
         dist,
       );
@@ -845,16 +1054,16 @@ export function hexDistFN(
 ): (gm: GameMap, tile: TileRef) => boolean {
   if (!center) {
     return (gm: GameMap, n: TileRef) => {
-      const dx = Math.abs(gm.x(n) - gm.x(root));
-      const dy = Math.abs(gm.y(n) - gm.y(root));
+      const d = gm.delta(root, n);
+      const dx = Math.abs(d[0]);
+      const dy = Math.abs(d[1]);
       return dx <= dist && dy <= dist && dx + dy <= dist * 1.5;
     };
   } else {
     return (gm: GameMap, n: TileRef) => {
-      const rootX = gm.x(root) - 0.5;
-      const rootY = gm.y(root) - 0.5;
-      const dx = Math.abs(gm.x(n) - rootX);
-      const dy = Math.abs(gm.y(n) - rootY);
+      const d = gm.delta(root, n);
+      const dx = Math.abs(d[0] + 0.5);
+      const dy = Math.abs(d[1] + 0.5);
       return dx <= dist && dy <= dist && dx + dy <= dist * 1.5;
     };
   }

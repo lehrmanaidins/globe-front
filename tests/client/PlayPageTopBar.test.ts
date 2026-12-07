@@ -16,8 +16,8 @@ vi.mock("@openfront/shared/AssetUrls", () => ({
   assetUrl: (path: string) => path,
 }));
 
-// Rendering play-page mounts its children too (steam-wishlist, cosmetic
-// background, …), and some reach for browser APIs jsdom doesn't ship.
+// Rendering play-page mounts its children too (cosmetic background, …), and
+// some reach for browser APIs jsdom doesn't ship.
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -77,24 +77,18 @@ describe("play-page mobile top bar", () => {
   describe("top strip layout", () => {
     beforeEach(mount);
 
-    it("marks the top strip as group/strip for descendant streaming-live overrides", () => {
+    it("holds the player's identity row and none of OpenFront's promos", () => {
       const strip = el.querySelector(".group\\/strip");
       expect(strip).not.toBeNull();
-      expect(strip?.className).toContain(
-        "lg:has-[.streaming-live]:grid-cols-[2fr_1fr]",
-      );
-
-      const streamingNow = strip!.querySelector("streaming-now");
-      expect(streamingNow).not.toBeNull();
-      expect(strip!.matches(":has(.streaming-live)")).toBe(false);
-
-      streamingNow!.classList.add("streaming-live");
-      expect(strip!.matches(":has(.streaming-live)")).toBe(true);
-      expect(
-        el.querySelector(
-          ":where(.group\\/strip):has(.streaming-live) username-input",
-        ),
-      ).not.toBeNull();
+      expect(strip!.querySelector("username-input")).not.toBeNull();
+      for (const promo of [
+        "streaming-now",
+        "news-box",
+        "jj-banner",
+        "steam-wishlist-button",
+      ]) {
+        expect(el.querySelector(promo)).toBeNull();
+      }
     });
   });
 });

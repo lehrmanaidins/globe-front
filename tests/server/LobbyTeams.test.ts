@@ -22,7 +22,7 @@ import {
 
 function makeConfig(overrides: Partial<GameConfig> = {}): GameConfig {
   return {
-    gameMap: GameMapType.Achiran,
+    gameMap: GameMapType.WorldSmall,
     difficulty: Difficulty.Medium,
     donateGold: true,
     donateTroops: true,
@@ -54,7 +54,10 @@ function makeClient(
 
 describe("nationCountForConfig", () => {
   it("returns explicit numeric nation count regardless of map", () => {
-    const config = makeConfig({ nations: 12, gameMap: GameMapType.Achiran });
+    const config = makeConfig({
+      nations: 12,
+      gameMap: GameMapType.WorldSmall,
+    });
     expect(nationCountForConfig(config, 5)).toBe(12);
   });
 
@@ -64,20 +67,20 @@ describe("nationCountForConfig", () => {
   });
 
   it("uses manifest defaultNationCount for default nations in private games", () => {
-    // Achiran manifest defaultNationCount = 4
+    // BeringStrait manifest defaultNationCount = 2
     const config = makeConfig({
       nations: "default",
-      gameMap: GameMapType.Achiran,
+      gameMap: GameMapType.WorldSmall,
       gameType: GameType.Private,
     });
-    expect(nationCountForConfig(config, 3)).toBe(4);
+    expect(nationCountForConfig(config, 3)).toBe(2);
   });
 
   it("scales compact public maps to 25% of manifest nations", () => {
     // ArchipelagoSea manifest defaultNationCount = 20 -> floor(20 * 0.25) = 5
     const config = makeConfig({
       nations: "default",
-      gameMap: GameMapType.ArchipelagoSea,
+      gameMap: GameMapType.WorldLarge,
       gameType: GameType.Public,
       gameMapSize: GameMapSize.Compact,
     });
@@ -246,14 +249,14 @@ describe("resolveTeamIndices", () => {
     expect(duos?.get("c2")).toBe(duos?.get("c4"));
     expect(duos?.get("c1")).not.toBe(duos?.get("c2"));
 
-    // 2 humans + 4 default Achiran nations = 6 totalPlayers -> Duos creates 3 teams (indices 0..2),
+    // 2 humans + 4 nations = 6 totalPlayers -> Duos creates 3 teams (indices 0..2),
     // so a pin to teamIndex 2 is valid (and Duos fills that partially seated team with c2).
     const withNations = resolveTeamIndices(
       [makeClient("c1", { teamIndex: 2 }), makeClient("c2")],
       makeConfig({
         playerTeams: Duos,
-        nations: "default",
-        gameMap: GameMapType.Achiran,
+        nations: 4,
+        gameMap: GameMapType.WorldSmall,
       }),
       noFriends,
     );

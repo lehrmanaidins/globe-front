@@ -133,8 +133,8 @@ export const CustomGameMap = "Custom" as const;
 export type GameMapId = GameMapType | typeof CustomGameMap;
 
 /**
- * The maps players can pick or be dealt: everything but `hidden` ones (the
- * tutorial map), which only code that names them starts.
+ * The maps players can pick or be dealt: everything but `hidden` ones, which
+ * only code that names them starts.
  */
 export const listedMaps: readonly MapInfo[] = maps.filter((m) => !m.hidden);
 

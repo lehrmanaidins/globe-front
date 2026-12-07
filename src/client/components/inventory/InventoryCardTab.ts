@@ -12,6 +12,7 @@ import {
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { ResolvedCosmetic } from "../../Cosmetics";
+import { storeEnabled } from "../../StoreSwitch";
 import { translateText } from "../../Utils";
 import {
   type CardItem,
@@ -230,6 +231,7 @@ export class InventoryCardTab extends LitElement {
 
   /** The Store's Card tab, on `item` when given. */
   private openStore(item?: string): void {
+    if (!storeEnabled()) return;
     this.dispatchEvent(
       new CustomEvent("open-store", {
         detail: item === undefined ? {} : { item },
@@ -655,7 +657,8 @@ export class InventoryCardTab extends LitElement {
     return isSingleSlot(slot) ? "" : translateText("inventory_card.swap_note");
   }
 
-  private renderStoreTile(slot: CardSlotRef): TemplateResult {
+  private renderStoreTile(slot: CardSlotRef): TemplateResult | typeof nothing {
+    if (!storeEnabled()) return nothing;
     return html`<button
       type="button"
       data-card-store-tile
@@ -883,28 +886,30 @@ export class InventoryCardTab extends LitElement {
         ${included("background")} ${included("trackers")}
       </ul>
       ${
-        card === undefined
-          ? html`<button
-              type="button"
-              data-card-see-store
-              class="min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
-              @click=${() => this.openStore()}
-            >
-              ${translateText("inventory_card.see_backgrounds")}
-              <span aria-hidden="true">→</span>
-            </button>`
-          : html`<div data-card-get-buy class="w-full max-w-sm">
-                ${this.renderBuy("playerCard", card)}
-              </div>
-              <button
+        !storeEnabled()
+          ? nothing
+          : card === undefined
+            ? html`<button
                 type="button"
                 data-card-see-store
-                class="min-h-11 text-sm font-bold text-sky-300 hover:underline"
-                @click=${() => this.openStore(`playerCard:${card.name}`)}
+                class="min-h-11 rounded-lg bg-sky-500 px-5 text-sm font-bold text-white hover:bg-sky-400"
+                @click=${() => this.openStore()}
               >
-                ${translateText("inventory_card.see_in_store")}
+                ${translateText("inventory_card.see_backgrounds")}
                 <span aria-hidden="true">→</span>
               </button>`
+            : html`<div data-card-get-buy class="w-full max-w-sm">
+                  ${this.renderBuy("playerCard", card)}
+                </div>
+                <button
+                  type="button"
+                  data-card-see-store
+                  class="min-h-11 text-sm font-bold text-sky-300 hover:underline"
+                  @click=${() => this.openStore(`playerCard:${card.name}`)}
+                >
+                  ${translateText("inventory_card.see_in_store")}
+                  <span aria-hidden="true">→</span>
+                </button>`
       }
     </section>`;
   }

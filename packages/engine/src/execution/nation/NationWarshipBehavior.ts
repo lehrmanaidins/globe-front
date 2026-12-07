@@ -112,18 +112,13 @@ export class NationWarshipBehavior {
 
   private warshipSpawnTile(portTile: TileRef, radius: number): TileRef | null {
     for (let attempts = 0; attempts < 50; attempts++) {
-      const randX = this.random.nextInt(
-        this.game.x(portTile) - radius,
-        this.game.x(portTile) + radius,
-      );
-      const randY = this.random.nextInt(
-        this.game.y(portTile) - radius,
-        this.game.y(portTile) + radius,
-      );
-      if (!this.game.isValidCoord(randX, randY)) {
+      // Same draws as around the port's x/y: nextInt is shift-invariant.
+      const dx = this.random.nextInt(-radius, radius);
+      const dy = this.random.nextInt(-radius, radius);
+      const tile = this.game.offset(portTile, dx, dy);
+      if (tile < 0) {
         continue;
       }
-      const tile = this.game.ref(randX, randY);
       // Sanity check
       if (!this.game.isWater(tile)) {
         continue;

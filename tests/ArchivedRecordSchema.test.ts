@@ -26,7 +26,7 @@ function oldRecord() {
       winner: ["player", "abCD1234"],
       config: {
         // no `nations` — predates configurable nation count
-        gameMap: "Africa",
+        gameMap: "World",
         difficulty: "Medium",
         donateGold: true,
         donateTroops: true,

@@ -97,20 +97,16 @@ export function nearestTileDistCapped(
   }
   if (tiles.size === 0) return Infinity;
   if (tiles.has(tile)) return 0;
-  const w = gm.width();
-  const h = gm.height();
-  const cx = gm.x(tile);
-  const cy = gm.y(tile);
+  // Ring offsets from the tile (folded over cube edges on a globe; -1 off a
+  // flat map's edge).
   for (let d = 1; d <= cap; d++) {
     for (let dx = -d; dx <= d; dx++) {
-      const x = cx + dx;
-      if (x < 0 || x >= w) continue;
       const dy = d - Math.abs(dx);
-      const y1 = cy - dy;
-      if (y1 >= 0 && tiles.has(y1 * w + x)) return d;
+      const t1 = gm.offset(tile, dx, -dy);
+      if (t1 >= 0 && tiles.has(t1)) return d;
       if (dy !== 0) {
-        const y2 = cy + dy;
-        if (y2 < h && tiles.has(y2 * w + x)) return d;
+        const t2 = gm.offset(tile, dx, dy);
+        if (t2 >= 0 && tiles.has(t2)) return d;
       }
     }
   }
@@ -139,6 +135,7 @@ export function closestTwoTiles(
   x: Iterable<TileRef>,
   y: Iterable<TileRef>,
 ): { x: TileRef; y: TileRef } | null {
+  if (gm.cubeFaceSize() > 0) return closestTwoTilesGlobe(gm, x, y);
   // Coordinates inlined (ref = y * width + x): the sort and the sweep below
   // run over every border tile of both players.
   const w = gm.width();
@@ -189,6 +186,40 @@ export function closestTwoTiles(
 }
 
 /**
+ * closestTwoTiles on a globe, where a sweep by map column means nothing
+ * across cube faces: every pair by manhattanDist, thinned to every k-th
+ * tile of the larger set past a budget of pairs. First minimum wins.
+ */
+function closestTwoTilesGlobe(
+  gm: GameMap,
+  xs: Iterable<TileRef>,
+  ys: Iterable<TileRef>,
+): { x: TileRef; y: TileRef } | null {
+  const a = Array.from(xs);
+  const b = Array.from(ys);
+  if (a.length === 0 || b.length === 0) return null;
+  const budget = 250_000;
+  let sa = 1;
+  let sb = 1;
+  while ((a.length / sa) * (b.length / sb) > budget) {
+    if (a.length / sa >= b.length / sb) sa++;
+    else sb++;
+  }
+  let best = Infinity;
+  let result = { x: a[0], y: b[0] };
+  for (let i = 0; i < a.length; i += sa) {
+    for (let j = 0; j < b.length; j += sb) {
+      const d = gm.manhattanDist(a[i], b[j]);
+      if (d < best) {
+        best = d;
+        result = { x: a[i], y: b[j] };
+      }
+    }
+  }
+  return result;
+}
+
+/**
  * Calculates the center of a player's territory using geometric approach.
  * Uses the bounding box center and verifies ownership, falling back to nearest border tile if necessary.
  *
@@ -203,15 +234,23 @@ export function calculateTerritoryCenter(
   const borderTiles = target.borderTiles();
   if (borderTiles.size === 0) return null;
 
-  // Calculate bounding box center in a single pass through border tiles
+  // Calculate bounding box center in a single pass through border tiles,
+  // measured from one of them (GameMap.delta): on a globe a territory can
+  // straddle cube faces that lie apart in the map's x/y.
+  let anchor: TileRef = 0;
+  for (const tile of borderTiles) {
+    anchor = tile;
+    break;
+  }
   let minX = Infinity,
     maxX = -Infinity;
   let minY = Infinity,
     maxY = -Infinity;
 
   for (const tile of borderTiles) {
-    const x = game.x(tile);
-    const y = game.y(tile);
+    const d = game.delta(anchor, tile);
+    const x = d[0];
+    const y = d[1];
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
@@ -221,7 +260,7 @@ export function calculateTerritoryCenter(
   const centerX = Math.floor((minX + maxX) / 2);
   const centerY = Math.floor((minY + maxY) / 2);
 
-  const centerTile = game.ref(centerX, centerY);
+  const centerTile = game.offset(anchor, centerX, centerY);
 
   // Verify ownership of the center tile
   if (game.owner(centerTile) === target) {
@@ -233,8 +272,9 @@ export function calculateTerritoryCenter(
   let closestDistanceSquared = Infinity;
 
   for (const tile of borderTiles) {
-    const dx = game.x(tile) - centerX;
-    const dy = game.y(tile) - centerY;
+    const d = game.delta(anchor, tile);
+    const dx = d[0] - centerX;
+    const dy = d[1] - centerY;
     const distSquared = dx * dx + dy * dy;
 
     if (distSquared < closestDistanceSquared) {

@@ -72,10 +72,11 @@ export class NationStructurePlacement {
       attempt++
     ) {
       const anchor = this.random.randElement(anchors);
-      const x = game.x(anchor) + this.random.nextInt(-r, r + 1);
-      const y = game.y(anchor) + this.random.nextInt(-r, r + 1);
-      if (!game.isValidCoord(x, y)) continue;
-      const t = game.ref(x, y);
+      const dx = this.random.nextInt(-r, r + 1);
+      const dy = this.random.nextInt(-r, r + 1);
+      // Folds over cube edges on a globe; -1 off a flat map.
+      const t = game.offset(anchor, dx, dy);
+      if (t < 0) continue;
       if (
         game.owner(t) === this.player &&
         game.euclideanDistSquared(t, anchor) <= r * r

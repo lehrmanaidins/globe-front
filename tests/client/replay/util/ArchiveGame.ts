@@ -156,10 +156,10 @@ export function spawnOnLand(
   throw new Error("no free land tile");
 }
 
-/** A public-game config; Pangaea FFA with 20 bots unless overridden. */
+/** A public-game config; ValdesPeninsula FFA with 20 bots unless overridden. */
 export function config(overrides: Partial<GameConfig> = {}): GameConfig {
   return {
-    gameMap: GameMapType.Pangaea,
+    gameMap: GameMapType.WorldSmall,
     difficulty: Difficulty.Medium,
     donateGold: false,
     donateTroops: false,

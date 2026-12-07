@@ -1,6 +1,7 @@
-import { assetUrl } from "@openfront/shared/AssetUrls";
-import { LitElement, html } from "lit";
+import { LitElement, html, nothing } from "lit";
 import { customElement } from "lit/decorators.js";
+import { brandLogo } from "../Branding";
+import { storeEnabled } from "../StoreSwitch";
 import "./NavAccountMenu";
 import { NavNotificationsController } from "./NavNotificationsController";
 import "./NavUtilityIcons";
@@ -46,6 +47,33 @@ export class DesktopNavBar extends LitElement {
     });
   }
 
+  private renderStoreItem(currentPage: string) {
+    return html`
+      <div class="relative no-game-portal">
+        <button
+          class="nav-menu-item ${
+            currentPage === "page-item-store" ? "active" : ""
+          } text-white/70 hover:text-malibu-blue  font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue "
+          data-page="page-item-store"
+          data-i18n="main.store"
+          @click=${this._notifications.onStoreClick}
+        ></button>
+        ${
+          this._notifications.showStoreDot()
+            ? html`
+                <span
+                  class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
+                ></span>
+                <span
+                  class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
+                ></span>
+              `
+            : ""
+        }
+      </div>
+    `;
+  }
+
   render() {
     window.currentPageId ??= "page-play";
     const currentPage = window.currentPageId;
@@ -57,13 +85,7 @@ export class DesktopNavBar extends LitElement {
         class="hidden lg:flex w-full bg-zinc-900/90 backdrop-blur-md items-center justify-center gap-8 py-4 shrink-0 z-50 relative compact:[zoom:0.75]"
       >
         <div class="flex flex-col items-center justify-center">
-          <div class="h-8">
-            <img
-              class="block h-full aspect-[1364/259]"
-              src=${assetUrl("images/OpenFrontLogo.svg")}
-              alt="OpenFront"
-            />
-          </div>
+          <div class="h-8 flex items-center">${brandLogo("desktop")}</div>
           <div
             id="game-version"
             class="l-header__highlightText text-center"
@@ -77,28 +99,7 @@ export class DesktopNavBar extends LitElement {
           data-i18n="main.play"
         ></button>
         <!-- Desktop Navigation Menu Items -->
-        <div class="relative no-game-portal">
-          <button
-            class="nav-menu-item ${
-              currentPage === "page-item-store" ? "active" : ""
-            } text-white/70 hover:text-malibu-blue  font-medium tracking-wider uppercase cursor-pointer transition-colors [&.active]:text-malibu-blue "
-            data-page="page-item-store"
-            data-i18n="main.store"
-            @click=${this._notifications.onStoreClick}
-          ></button>
-          ${
-            this._notifications.showStoreDot()
-              ? html`
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full animate-ping"
-                  ></span>
-                  <span
-                    class="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"
-                  ></span>
-                `
-              : ""
-          }
-        </div>
+        ${storeEnabled() ? this.renderStoreItem(currentPage) : nothing}
         <button
           class="nav-menu-item ${
             currentPage === "page-inventory" ? "active" : ""

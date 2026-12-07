@@ -1,6 +1,14 @@
 import { Cell } from "@openfront/engine-api/game/GameTypes";
 import { EventBus, GameEvent } from "@openfront/shared/EventBus";
 import {
+  CubeProjection,
+  GlobeCamera,
+  GLOBE_MAX_CENTER_LAT,
+  latLonToVec,
+  rotateTowards,
+  vecToLatLon,
+} from "./globe/CubeGlobe";
+import {
   CenterCameraEvent,
   DragEvent,
   ZOOM_DELTA_DIVISOR,
@@ -41,6 +49,8 @@ export class TransformHandler {
   private targetScale: number | null = null;
   private intervalID: NodeJS.Timeout | null = null;
   private changed = false;
+  /** Set when the map is drawn on a globe; screen <-> tile then goes through it. */
+  private globe: GlobeCamera | null = null;
 
   constructor(
     private game: GameView,
@@ -48,6 +58,10 @@ export class TransformHandler {
     private canvas: HTMLElement,
   ) {
     this._boundingRect = this.canvas.getBoundingClientRect();
+    const cubeFace = this.game.cubeFaceSize();
+    if (cubeFace > 0) {
+      this.globe = new GlobeCamera(new CubeProjection(cubeFace));
+    }
     this.eventBus.on(ZoomEvent, (e) => this.onZoom(e));
     this.eventBus.on(DragEvent, (e) => this.onMove(e));
     this.eventBus.on(GoToPlayerEvent, (e) => this.onGoToPlayer(e));
@@ -125,6 +139,12 @@ export class TransformHandler {
   }
 
   worldToScreenCoordinates(cell: Cell): { x: number; y: number } {
+    if (this.globe) {
+      const p = this.globeCamera().tileToScreen(cell.x, cell.y);
+      // Far side of the globe: somewhere no overlay will show.
+      if (p === null) return { x: -1e6, y: -1e6 };
+      return this.canvasToScreenCoordinates(p.x, p.y);
+    }
     // Step 1-3: Convert world coordinates to canvas coordinates in worldToCanvasCoordinates
     // Step 4 only where needed: Convert canvas coordinates back to screen coordinates
     const canvasCoords = this.worldToCanvasCoordinates(cell);
@@ -142,6 +162,11 @@ export class TransformHandler {
     screenY: number,
   ): { x: number; y: number } {
     const canvasCoords = this.screenToCanvasCoordinates(screenX, screenY);
+    if (this.globe) {
+      const t = this.globeCamera().screenToTile(canvasCoords.x, canvasCoords.y);
+      // Off the globe: a point outside the map, which callers already reject.
+      return t ?? { x: -1e6, y: -1e6 };
+    }
     const gameX =
       (canvasCoords.x - this.game.width() / 2) / this.scale +
       this.offsetX +
@@ -173,6 +198,14 @@ export class TransformHandler {
   }
 
   screenBoundingRect(): [Cell, Cell] {
+    if (this.globe) {
+      const b = this.globeCamera().visibleTileBounds();
+      if (b === null) return [new Cell(0, 0), new Cell(0, 0)];
+      return [
+        new Cell(Math.floor(b.minX), Math.floor(b.minY)),
+        new Cell(Math.floor(b.maxX), Math.floor(b.maxY)),
+      ];
+    }
     const canvasRect = this.boundingRect();
     const canvasWidth = canvasRect.width;
     const canvasHeight = canvasRect.height;
@@ -208,6 +241,10 @@ export class TransformHandler {
   }
 
   screenCenter(): { screenX: number; screenY: number } {
+    if (this.globe) {
+      const c = this.centerTile();
+      return { screenX: Math.floor(c.x), screenY: Math.floor(c.y) };
+    }
     const [upperLeft, bottomRight] = this.screenBoundingRect();
     return {
       screenX: upperLeft.x + Math.floor((bottomRight.x - upperLeft.x) / 2),
@@ -312,6 +349,10 @@ export class TransformHandler {
 
   onZoom(event: ZoomEvent) {
     this.clearTarget();
+    if (this.globe) {
+      this.zoomGlobe(event);
+      return;
+    }
     const oldScale = this.scale;
     const zoomFactor = 1 + event.delta / ZOOM_DELTA_DIVISOR;
     this.scale /= zoomFactor;
@@ -374,9 +415,96 @@ export class TransformHandler {
 
   onMove(event: DragEvent) {
     this.clearTarget();
+    if (this.globe) {
+      this.dragGlobe(event.deltaX, event.deltaY);
+      return;
+    }
     this.offsetX -= event.deltaX / this.scale;
     this.offsetY -= event.deltaY / this.scale;
     this.clampOffsets();
+    this.changed = true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Globe
+  // ---------------------------------------------------------------------------
+
+  /** The tile at the centre of the view (the same formula the renderer uses). */
+  centerTile(): { x: number; y: number } {
+    const { width, height } = this.boundingRect();
+    const gw = this.game.width();
+    const gh = this.game.height();
+    return {
+      x: this.offsetX + gw / 2 + (width - gw) / (2 * this.scale),
+      y: this.offsetY + gh / 2 + (height - gh) / (2 * this.scale),
+    };
+  }
+
+  private setCenterTile(x: number, y: number) {
+    const { width, height } = this.boundingRect();
+    const gw = this.game.width();
+    const gh = this.game.height();
+    this.offsetX = x - gw / 2 - (width - gw) / (2 * this.scale);
+    this.offsetY = y - gh / 2 - (height - gh) / (2 * this.scale);
+  }
+
+  /** The globe camera for the current view, in canvas (CSS) pixels. */
+  private globeCamera(): GlobeCamera {
+    const globe = this.globe!;
+    const c = this.centerTile();
+    const { width, height } = this.boundingRect();
+    return globe.set(c.x, c.y, this.scale, width, height);
+  }
+
+  /** Keep the view centre on the globe, its latitude capped. */
+  private clampGlobeCenter() {
+    const globe = this.globe!;
+    const c = this.centerTile();
+    // Off the cube (void), fall back to where the camera last was.
+    const v = globe.proj.tileToVec(c.x, c.y) ?? globe.center;
+    const { lat, lon } = vecToLatLon(v);
+    const capped = Math.max(
+      -GLOBE_MAX_CENTER_LAT,
+      Math.min(GLOBE_MAX_CENTER_LAT, lat),
+    );
+    const t = globe.proj.vecToTile(latLonToVec(capped, lon));
+    this.setCenterTile(t.x, t.y);
+  }
+
+  private dragGlobe(dx: number, dy: number) {
+    const cam = this.globeCamera();
+    // The tile that should end up at the centre is the one now at
+    // centre - drag: the globe turns with the pointer.
+    const t = cam.screenToTile(cam.width / 2 - dx, cam.height / 2 - dy);
+    if (t !== null) this.setCenterTile(t.x, t.y);
+    this.clampGlobeCenter();
+    this.changed = true;
+  }
+
+  private zoomGlobe(event: ZoomEvent) {
+    const { width, height } = this.boundingRect();
+    const minScale = GlobeCamera.minZoom(this.globe!.proj, width, height);
+    const canvas = this.screenToCanvasCoordinates(event.x, event.y);
+    const center = this.centerTile();
+    const before = this.globeCamera().rayHit(canvas.x, canvas.y);
+
+    const zoomFactor = 1 + event.delta / ZOOM_DELTA_DIVISOR;
+    this.scale = Math.max(minScale, Math.min(20, this.scale / zoomFactor));
+    this.setCenterTile(center.x, center.y);
+
+    // Keep the point under the cursor under the cursor: turn the globe by
+    // the rotation that takes where it went back to where it was.
+    if (before !== null) {
+      for (let i = 0; i < 3; i++) {
+        const cam = this.globeCamera();
+        const after = cam.rayHit(canvas.x, canvas.y);
+        if (after === null) break;
+        const c = rotateTowards(cam.center, after, before);
+        const t = cam.proj.vecToTile(c);
+        this.setCenterTile(t.x, t.y);
+      }
+    }
+    this.clampGlobeCenter();
     this.changed = true;
   }
 

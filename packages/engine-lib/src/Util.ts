@@ -121,9 +121,22 @@ export function calculateBoundingBox(
     maxX = -Infinity,
     maxY = -Infinity;
 
+  // On a globe, tiles are measured from the first one (GameMap.delta): a
+  // territory can straddle cube faces that lie apart in the map's x/y.
+  const globe = gm.cubeFaceSize() > 0;
+  let anchor = -1;
   const visit = (tile: TileRef) => {
-    const x = gm.x(tile);
-    const y = gm.y(tile);
+    let x: number;
+    let y: number;
+    if (globe) {
+      if (anchor < 0) anchor = tile;
+      const d = gm.delta(anchor, tile);
+      x = d[0];
+      y = d[1];
+    } else {
+      x = gm.x(tile);
+      y = gm.y(tile);
+    }
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
     maxX = Math.max(maxX, x);
@@ -143,6 +156,18 @@ export function calculateBoundingBox(
     }
   }
 
+  if (globe && anchor >= 0) {
+    // Back in map x/y, centred on the box's centre tile.
+    const cx = Math.floor((minX + maxX) / 2);
+    const cy = Math.floor((minY + maxY) / 2);
+    const centre = gm.offset(anchor, cx, cy);
+    const x = gm.x(centre);
+    const y = gm.y(centre);
+    return {
+      min: new Cell(x - (cx - minX), y - (cy - minY)),
+      max: new Cell(x + (maxX - cx), y + (maxY - cy)),
+    };
+  }
   return { min: new Cell(minX, minY), max: new Cell(maxX, maxY) };
 }
 

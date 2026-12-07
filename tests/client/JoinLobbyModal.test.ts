@@ -571,7 +571,7 @@ describe("JoinLobbyModal map preview", () => {
 
   it("shows the thumbnail of the lobby's map", () => {
     const image = renderConfig({
-      gameMap: GameMapType.Africa,
+      gameMap: GameMapType.WorldSmall,
     }).querySelector<HTMLImageElement>(`${PREVIEW} img`);
 
     expect(image?.getAttribute("src")).toContain("maps/africa/thumbnail.webp");

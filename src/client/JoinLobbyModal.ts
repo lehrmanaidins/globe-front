@@ -37,11 +37,11 @@ import {
 } from "../client/Utils";
 import { boostLobby, getApiBase, getUserMe } from "./Api";
 import { BaseModal } from "./components/BaseModal";
+import { GameStartAlertController } from "./components/GameStartAlertController";
 import "./components/ConfirmDialog";
 import "./components/InsufficientCurrencyDialog";
 import "./components/JingleJamTracker";
 import "./components/PlutoniumIcon";
-import { GameStartAlertController } from "./components/GameStartAlertController";
 import { hasMapDetails, renderMapDetails } from "./components/map/MapDetails";
 import { inviteFriendsButton } from "./components/ui/InviteFriendsButton";
 import { DEFAULT_TITLE_CLASS, modalHeader } from "./components/ui/ModalHeader";
@@ -57,13 +57,14 @@ import { PublicLobbySocket } from "./LobbySocket";
 import { JoinLobbyEvent } from "./Main";
 import { openReplayViewer } from "./replay/ReplayEntry";
 import type { LobbyScenarioRef } from "./scenario/LobbyScenario";
-import "./scenario/LobbyScenarioCard";
 import {
   publishedScenarioName,
   scenarioThumbnailUrl,
 } from "./scenario/ScenarioName";
-import "./components/CopyButton";
+import "./scenario/LobbyScenarioCard";
 import { ensureServerList, redirectToGameVersion } from "./ServerList";
+import "./components/CopyButton";
+import { storeEnabled } from "./StoreSwitch";
 import "./components/LobbyPlayerView";
 import "./components/LobbyStoreRow";
 import { terrainMapFileLoader } from "./TerrainMapFileLoader";
@@ -390,7 +391,8 @@ export class JoinLobbyModal extends BaseModal {
     if (this.storeArmDecidedFor === this.currentLobbyId) return;
     this.storeArmDecidedFor = this.currentLobbyId;
     const arm = uiAssignment(LOBBY_STORE_TEST);
-    this.showStoreRow = arm !== null && arm.variant !== "control";
+    this.showStoreRow =
+      storeEnabled() && arm !== null && arm.variant !== "control";
     if (arm !== null) void recordExposure(LOBBY_STORE_TEST, "ui");
   }
 

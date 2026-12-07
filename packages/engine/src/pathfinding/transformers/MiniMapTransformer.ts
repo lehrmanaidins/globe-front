@@ -40,12 +40,10 @@ export class MiniMapTransformer implements PathFinder<number> {
     let srcRef: TileRef | undefined;
     if (Array.isArray(from)) {
       if (upscaledPath.length > 0) {
-        const startX = this.map.x(upscaledPath[0]);
-        const startY = this.map.y(upscaledPath[0]);
+        const start = upscaledPath[0];
         let minDist = Infinity;
         for (const f of from) {
-          const dist =
-            Math.abs(this.map.x(f) - startX) + Math.abs(this.map.y(f) - startY);
+          const dist = this.map.manhattanDist(f, start);
           if (dist < minDist) {
             minDist = dist;
             srcRef = f;
@@ -68,22 +66,30 @@ export class MiniMapTransformer implements PathFinder<number> {
     const smoothPath: TileRef[] = [];
 
     for (let i = 0; i < path.length - 1; i++) {
-      const curX = mini.x(path[i]) * scaleFactor;
-      const curY = mini.y(path[i]) * scaleFactor;
-      const nextX = mini.x(path[i + 1]) * scaleFactor;
-      const nextY = mini.y(path[i + 1]) * scaleFactor;
+      const cur = main.ref(
+        mini.x(path[i]) * scaleFactor,
+        mini.y(path[i]) * scaleFactor,
+      );
+      const next = main.ref(
+        mini.x(path[i + 1]) * scaleFactor,
+        mini.y(path[i + 1]) * scaleFactor,
+      );
 
-      smoothPath.push(main.ref(curX, curY));
+      smoothPath.push(cur);
 
-      const dx = nextX - curX;
-      const dy = nextY - curY;
+      // Measured from cur, so on a globe the step over a folded cube edge
+      // stays short (next is far from cur in the atlas there).
+      const d = main.delta(cur, next);
+      const dx = d[0];
+      const dy = d[1];
       const steps = Math.max(Math.abs(dx), Math.abs(dy));
 
       for (let step = 1; step < steps; step++) {
         smoothPath.push(
-          main.ref(
-            Math.round(curX + (dx * step) / steps),
-            Math.round(curY + (dy * step) / steps),
+          main.offset(
+            cur,
+            Math.round((dx * step) / steps),
+            Math.round((dy * step) / steps),
           ),
         );
       }

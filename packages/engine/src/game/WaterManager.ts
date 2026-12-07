@@ -1,5 +1,6 @@
 import { authoredTerrain } from "@openfront/engine-api/EditorCommands";
 import { GameMap, TileRef } from "@openfront/engine-api/game/GameMap";
+import { CubeTopology } from "@openfront/engine-lib/game/CubeTopology";
 import { GameMapImpl } from "@openfront/engine-lib/game/GameMapImpl";
 import { deriveTerrain } from "@openfront/engine-lib/mapgen/DeriveTerrain";
 import {
@@ -425,10 +426,12 @@ export class WaterManager {
       mini.width(),
       mini.height(),
     );
+    const face = mini.cubeFaceSize() / 2;
     deriveTerrain(terrain, w, h, {
       source: { terrain: terrainOf(mini), width: mini.width() },
+      cube: face > 0 ? new CubeTopology(face) : undefined,
     });
-    return new GameMapImpl(w, h, terrain, countLandTiles(terrain));
+    return new GameMapImpl(w, h, terrain, countLandTiles(terrain), face);
   }
 
   /**
@@ -472,19 +475,16 @@ export class WaterManager {
     changed: Set<TileRef> | null,
   ): void {
     const w = map.width();
-    const h = map.height();
     const terrain = terrainOf(map);
     const check = new Set<TileRef>(edited);
+    const nb: TileRef[] = [0, 0, 0, 0];
     for (const tile of kindChanged) {
-      const x = tile % w;
-      if (tile >= w) check.add(tile - w);
-      if (tile < (h - 1) * w) check.add(tile + w);
-      if (x > 0) check.add(tile - 1);
-      if (x < w - 1) check.add(tile + 1);
+      const k = map.neighbors4(tile, nb);
+      for (let i = 0; i < k; i++) check.add(nb[i]);
     }
     for (const tile of check) {
       const b = terrain[tile];
-      const value = isShorelineTile(terrain, w, h, tile)
+      const value = isShorelineTile(map, terrain, tile, nb)
         ? b | TERRAIN_SHORELINE_BIT
         : b & ~TERRAIN_SHORELINE_BIT;
       if (value !== b) {
@@ -523,6 +523,7 @@ export class WaterManager {
           ? undefined
           : { terrain: terrainOf(source), width: source.width() },
       dist: this.magnitudeScratch(source !== null).distArr,
+      cube: cubeOf(map),
       set: (tile, value) => {
         map.setTerrainByte(tile, value);
         changed?.push(tile);
@@ -570,16 +571,15 @@ export class WaterManager {
     for (const tile of converted) changed.add(tile);
 
     // Inline neighbor helper (no allocation, cardinal only)
+    // The map's own neighbours: on a globe they fold over cube edges.
+    const four: TileRef[] = [0, 0, 0, 0];
     const pushNeighbors = (
       tile: TileRef,
       out: TileRef[],
       start: number,
     ): number => {
-      if (tile >= w) out[start++] = (tile - w) as TileRef;
-      if (tile < totalTiles - w) out[start++] = (tile + w) as TileRef;
-      const x = tile % w;
-      if (x > 0) out[start++] = (tile - 1) as TileRef;
-      if (x < w - 1) out[start++] = (tile + 1) as TileRef;
+      const k = map.neighbors4(tile, four);
+      for (let i = 0; i < k; i++) out[start++] = four[i];
       return start;
     };
 
@@ -1121,7 +1121,7 @@ export class WaterManager {
         // Reached by BFS → magnitude from distance; unreached → nearest
         // coast is >MAX_MAG_DIST away → deep water (31).
         const newMag =
-          impassableNeighborDepth && touchesImpassable(terrain, w, h, tile)
+          impassableNeighborDepth && touchesImpassable(map, terrain, tile)
             ? IMPASSABLE_NEIGHBOR_MAG
             : stampArr[tile] === stamp
               ? Math.min(Math.ceil(distArr[tile] / 2), 31)
@@ -1159,39 +1159,37 @@ function writeAuthored(
 
 /**
  * The map generator's shoreline rule: land next to water, or water next to
- * passable land. Impassable terrain is never shoreline.
+ * passable land. Impassable terrain is never shoreline. `nb` is a scratch
+ * of at least four.
  */
 function isShorelineTile(
+  map: GameMap,
   terrain: Uint8Array,
-  w: number,
-  h: number,
   tile: number,
+  nb: TileRef[],
 ): boolean {
   const kind = terrainKind(terrain[tile]);
   if (kind === 2) return false;
   const coast = kind === 0 ? 1 : 0;
-  const x = tile % w;
-  return (
-    (tile >= w && terrainKind(terrain[tile - w]) === coast) ||
-    (tile < (h - 1) * w && terrainKind(terrain[tile + w]) === coast) ||
-    (x > 0 && terrainKind(terrain[tile - 1]) === coast) ||
-    (x < w - 1 && terrainKind(terrain[tile + 1]) === coast)
-  );
+  const k = map.neighbors4(tile, nb);
+  for (let i = 0; i < k; i++) {
+    if (terrainKind(terrain[nb[i]]) === coast) return true;
+  }
+  return false;
 }
 
+const touchScratch: TileRef[] = [0, 0, 0, 0];
+
 function touchesImpassable(
+  map: GameMap,
   terrain: Uint8Array,
-  w: number,
-  h: number,
   tile: number,
 ): boolean {
-  const x = tile % w;
-  return (
-    (tile >= w && terrainKind(terrain[tile - w]) === 2) ||
-    (tile < (h - 1) * w && terrainKind(terrain[tile + w]) === 2) ||
-    (x > 0 && terrainKind(terrain[tile - 1]) === 2) ||
-    (x < w - 1 && terrainKind(terrain[tile + 1]) === 2)
-  );
+  const k = map.neighbors4(tile, touchScratch);
+  for (let i = 0; i < k; i++) {
+    if (terrainKind(terrain[touchScratch[i]]) === 2) return true;
+  }
+  return false;
 }
 
 export const WaterManagerSnapshot = snapshotType({
@@ -1216,3 +1214,9 @@ export const WaterManagerSnapshot = snapshotType({
   }),
 });
 export type WaterManagerState = z.infer<typeof WaterManagerSnapshot.schema>;
+
+/** A globe map's cube grid, for the map generator's routines. */
+function cubeOf(map: GameMap): CubeTopology | undefined {
+  const n = map.cubeFaceSize();
+  return n > 0 ? new CubeTopology(n) : undefined;
+}

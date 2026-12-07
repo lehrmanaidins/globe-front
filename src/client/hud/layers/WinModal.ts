@@ -28,11 +28,11 @@ import {
 } from "../../../client/Utils";
 import { fetchUserMeUncached, getUserMe, invalidateUserMe } from "../../Api";
 import { knownSignedOut, sessionUncertain, userAuth } from "../../Auth";
-import "../../components/CosmeticCard";
 import {
   CARD_ITEM_GROUP,
   type CardItem,
 } from "../../components/card/CardItems";
+import "../../components/CosmeticCard";
 import { EDIT_CARD_HREF } from "../../components/card/CardLinks";
 import {
   buildPlayerCardView,
@@ -45,9 +45,9 @@ import {
   onSavedLooksChanged,
   savedLooks,
 } from "../../components/card/SavedLooks";
+import { cosmeticSelectionLabel } from "../../components/CosmeticPresentation";
 import "../../components/OfIcon";
 import "./EndCardSection";
-import { cosmeticSelectionLabel } from "../../components/CosmeticPresentation";
 import {
   ffaRatingGameOf,
   type FfaRatingGame,
@@ -68,10 +68,10 @@ import {
 import { isDesktopShell } from "../../DesktopShell";
 import { COSMETICS_CHANGED } from "../../Experiments";
 import { gamePortal } from "../../GamePortal";
+import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import "../../components/ProfileShare";
 import "../../components/PurchaseButton";
 import "../../components/SteamWishlist";
-import { lobbyPublicGameType } from "../../LobbyPublicGameType";
 import { lobbyLevelBadge } from "../../LobbyRosterLevels";
 import type { MatchmakingMode } from "../../Matchmaking";
 import {
@@ -101,6 +101,7 @@ import {
 } from "../../ProvisionalXpAtDeath";
 import { requeueModeForRankedType } from "../../RequeueUrl";
 import { PlaySoundEffectEvent } from "../../sound/Sounds";
+import { storeEnabled } from "../../StoreSwitch";
 import { StoreTracker } from "../../StoreTracking";
 import { SendWinnerEvent } from "../../Transport";
 import { UserSettings } from "../../UserSettings";
@@ -781,6 +782,9 @@ export class WinModal extends LitElement implements Controller {
   }
 
   innerHtml() {
+    // Every promo here (Steam, OpenFront's Discord and video, store items)
+    // advertised OpenFront or sold its store; with the store off, none show.
+    if (!storeEnabled()) return nothing;
     // Poki doesn't allow promoting other platforms (see SteamWishlist), and
     // an outbound Discord link is the same kind of thing.
     if (gamePortal.name() === "poki") return nothing;
@@ -1258,8 +1262,6 @@ export class WinModal extends LitElement implements Controller {
 
   async show({ stats = true } = {}) {
     void gamePortal.gameplayStop();
-    // The onboarding tutorial ends on its own card (OnboardingOverlay).
-    if (this.game.config().gameConfig().tutorial === true) return;
     this.requeueMode = requeueModeForRankedType(
       this.game.config().gameConfig().rankedType,
     );

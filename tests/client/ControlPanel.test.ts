@@ -6,11 +6,6 @@ import { GameMode, GameType } from "@openfront/engine-api/game/GameTypes";
 import { EventBus } from "@openfront/shared/EventBus";
 import type { ControlPanel } from "../../src/client/hud/layers/ControlPanel";
 import "../../src/client/hud/layers/ControlPanel";
-import { OnboardingLowTroopsEvent } from "../../src/client/hud/Onboarding";
-import {
-  TutorialHighlight,
-  TutorialHighlightEvent,
-} from "../../src/client/hud/Tutorial";
 import type { UIState } from "../../src/client/UIState";
 import { UserSettings } from "../../src/client/UserSettings";
 import type { GameView } from "../../src/client/view";
@@ -113,45 +108,6 @@ describe("control-panel troop bar", () => {
     me.attacking = [];
     await tick();
     expect(q("[data-troop-bar]")?.hasAttribute("data-attacking")).toBe(false);
-  });
-
-  it("marks the bar while the tutorial's low-troops alert is up", async () => {
-    await tick();
-    expect(q("[data-troop-bar]")?.hasAttribute("data-alert")).toBe(false);
-
-    panel.eventBus.emit(new OnboardingLowTroopsEvent(true));
-    await panel.updateComplete;
-    expect(q("[data-troop-bar]")?.hasAttribute("data-alert")).toBe(true);
-
-    panel.eventBus.emit(new OnboardingLowTroopsEvent(false));
-    await panel.updateComplete;
-    expect(q("[data-troop-bar]")?.hasAttribute("data-alert")).toBe(false);
-  });
-
-  // The tutorial overlay points at the first visible
-  // `control-panel .tutorial-highlight` it finds, so each target must be on
-  // its own part. The attack ratio has one per layout: the slider, and the
-  // button that opens it in portrait.
-  it.each<[TutorialHighlight, () => (Element | null | undefined)[]]>([
-    ["troop_rate", () => [q("[data-troop-rate]")]],
-    ["troops", () => [q("[data-troop-bar]")]],
-    ["gold", () => [q("[data-gold]")]],
-    [
-      "attack_ratio",
-      () => [
-        q("[data-ratio-popup-button]"),
-        q('input[type="range"]')?.parentElement,
-      ],
-    ],
-  ])("puts the tutorial's %s highlight on its part", async (target, parts) => {
-    await tick();
-    panel.eventBus.emit(new TutorialHighlightEvent(target));
-    await panel.updateComplete;
-
-    const highlighted = panel.querySelectorAll(".tutorial-highlight");
-    const expected = parts();
-    expect(highlighted).toHaveLength(expected.length);
-    expected.forEach((part, i) => expect(highlighted[i]).toBe(part));
   });
 
   describe("hints", () => {

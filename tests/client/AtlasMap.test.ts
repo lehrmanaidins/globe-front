@@ -122,9 +122,9 @@ describe("<atlas-map>", () => {
 
   it("selects the clicked pin's map and marks the selected pin", async () => {
     pin("Japan")!.click();
-    expect(selected).toEqual([GameMapType.Japan]);
+    expect(selected).toEqual([GameMapType.WorldSmall]);
 
-    atlas.selectedMap = GameMapType.Japan;
+    atlas.selectedMap = GameMapType.WorldSmall;
     await atlas.updateComplete;
     expect(pin("Japan")!.getAttribute("aria-pressed")).toBe("true");
     expect(pin("Korea")!.getAttribute("aria-pressed")).toBe("false");

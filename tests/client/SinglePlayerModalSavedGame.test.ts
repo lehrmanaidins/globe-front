@@ -56,7 +56,7 @@ function header(overrides: Partial<SnapshotHeader> = {}): SnapshotHeader {
     gameID: "origGame",
     tick: 4200,
     gameConfig: {
-      gameMap: GameMapType.Africa,
+      gameMap: GameMapType.WorldSmall,
       difficulty: Difficulty.Hard,
       donateGold: false,
       donateTroops: false,

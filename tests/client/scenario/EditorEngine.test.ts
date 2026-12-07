@@ -37,17 +37,22 @@ import {
   serializeScenarioDocument,
 } from "../../../src/client/scenario/ScenarioDocument";
 
-/** The Tutorial map's normal-size files, as the client loads them. */
-function tutorialFiles(): MapFiles {
-  const dir = path.join(__dirname, "../../../resources/maps/tutorial");
+/**
+ * A stock map's normal-size files, as the client loads them: the Plains test
+ * map, with a nation so the copy has one to leave out.
+ */
+function stockFiles(): MapFiles {
+  const dir = path.join(__dirname, "../../testdata/maps/plains");
   const read = (file: string) =>
     new Uint8Array(fs.readFileSync(path.join(dir, file)));
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(dir, "manifest.json"), "utf8"),
+  ) as MapManifest;
+  manifest.nations = [{ coordinates: [50, 50], flag: "", name: "Plainsland" }];
   return {
-    map: GameMapType.Tutorial,
+    map: GameMapType.WorldSmall,
     mapSize: GameMapSize.Normal,
-    manifest: JSON.parse(
-      fs.readFileSync(path.join(dir, "manifest.json"), "utf8"),
-    ) as MapManifest,
+    manifest,
     mapBin: read("map.bin"),
     map4xBin: read("map4x.bin"),
   };
@@ -122,12 +127,12 @@ test("a blank map is all ocean, at full and quarter size", () => {
 
 describe("starting from a stock map", () => {
   test("copies its authored terrain into the document, and not its nations", () => {
-    const shipped = tutorialFiles();
+    const shipped = stockFiles();
     expect(shipped.manifest.nations.length).toBeGreaterThan(0);
-    const { doc, files } = stockMapStart("Tutorial copy", tutorialFiles());
+    const { doc, files } = stockMapStart("Plains copy", stockFiles());
 
-    expect(doc.meta.name).toBe("Tutorial copy");
-    expect([doc.width, doc.height]).toEqual([224, 168]);
+    expect(doc.meta.name).toBe("Plains copy");
+    expect([doc.width, doc.height]).toEqual([100, 100]);
     expect(doc.terrain).toEqual(shipped.mapBin!.map(authoredTerrain));
     expect(doc.nations).toEqual([]);
     // A valid document.
@@ -145,8 +150,8 @@ describe("starting from a stock map", () => {
   });
 
   test("the engine starts on its files, and the saved draft reopens to the same terrain", async () => {
-    const shipped = tutorialFiles();
-    const { doc, files } = stockMapStart("Tutorial copy", tutorialFiles());
+    const shipped = stockFiles();
+    const { doc, files } = stockMapStart("Plains copy", stockFiles());
     const onStock = await start(doc, files);
     // Nothing to replay: the files hold the terrain, as shipped.
     expect(onStock.sent).toEqual([]);
@@ -162,7 +167,7 @@ describe("starting from a stock map", () => {
   });
 
   test("refuses a map too large for a scenario", () => {
-    const files = tutorialFiles();
+    const files = stockFiles();
     files.manifest.map = { width: 5004, height: 1600, num_land_tiles: 0 };
     expect(() => stockMapStart("Too large", files)).toThrow(/can't be/);
   });

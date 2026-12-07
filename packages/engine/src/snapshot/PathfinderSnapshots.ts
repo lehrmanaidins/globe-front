@@ -194,6 +194,8 @@ export const ParabolaSchema = z.object({
     })
     .nullable(),
   lastTo: zTile().nullable(),
+  /** Globe maps: the tile the curve's points are measured from. */
+  origin: zTile().optional(),
   curve: z
     .object({
       points: z.tuple([PointSchema, PointSchema, PointSchema, PointSchema]),
@@ -238,10 +240,16 @@ function checkParabola(game: Game, s: ParabolaState): void {
   }
   const map = game.map();
   const [p0] = s.curve.points;
-  if (s.lastTo === null || !map.isValidCoord(p0.x, p0.y)) {
+  const globe = map.cubeFaceSize() > 0;
+  if (
+    s.lastTo === null ||
+    (globe
+      ? s.origin === undefined || !map.isValidRef(s.origin)
+      : !map.isValidCoord(p0.x, p0.y))
+  ) {
     throw new SnapshotError("parabola curve has no start or end");
   }
-  const from = map.ref(p0.x, p0.y);
+  const from = globe ? s.origin! : map.ref(p0.x, p0.y);
   const expected = getParabolaControlPoints(
     map,
     from,

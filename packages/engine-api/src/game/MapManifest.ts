@@ -99,6 +99,13 @@ const MapMetadataSchema = z.strictObject({
   width: z.int().positive(),
   height: z.int().positive(),
   num_land_tiles: z.int().nonnegative(),
+  cube_face: z
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      "Globe maps only: the terrain is a cube atlas (4 x 3 faces) with faces this many tiles wide.",
+    ),
 });
 
 const unique = (values: readonly string[]) =>
@@ -135,9 +142,7 @@ const mapInfoShape = {
   hidden: z
     .boolean()
     .optional()
-    .describe(
-      "Kept out of map pickers, random picks and public lobbies (the tutorial map).",
-    ),
+    .describe("Kept out of map pickers, random picks and public lobbies."),
   special_team_count: z
     .int()
     .min(2)
@@ -174,6 +179,14 @@ const mapInfoShape = {
       message: "layer ids must be unique",
     })
     .optional(),
+  cube_face: z
+    .int()
+    .positive()
+    .multipleOf(8)
+    .optional()
+    .describe(
+      "Globe maps: image.png is a cube atlas, 4 x 3 faces this many pixels wide (see CubeTopology).",
+    ),
 };
 
 // Map picker metadata; the generator keeps it out of manifest.json.

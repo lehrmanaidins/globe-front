@@ -239,15 +239,13 @@ function expectExported(e: Editor, s: Shipped): void {
 }
 
 describe("terrain edits reproduce a stock map's files", () => {
-  // Tutorial and More Than Luck are two of the stock maps whose minimap
-  // the generator didn't change after downscaling (see the Germany test).
+  // Tutorial and Alps are two of the stock maps whose minimap the
+  // generator didn't change after downscaling (see the Germany test).
   // map16x is downscaled from map4x, so the export reproduces it on every
-  // map whose map4x the editor reproduces: alps, choppingblock, hawaii,
-  // labyrinth, morethanluck, sierpinski, thebox, tourney1-4, tradersdream,
-  // tutorial and warshipwarship (15 of the 148 stock maps), and on 14 more
-  // whose map4x differs only by islands too small to last to map16x. The
-  // other maps' map16x inherit their map4x's difference (see the map16x
-  // test below).
+  // map whose map4x the editor reproduces, and on more whose map4x differs
+  // only by islands too small to last to map16x. The other maps' map16x
+  // inherit their map4x's difference (see the map16x test below).
+  // Impassable terrain is covered by Tutorial's scribbles and by Germany.
   test("Tutorial, painted as many overlapping strokes in shuffled order", async () => {
     const s = shipped("tutorial");
     const { width: w, height: h } = s.manifest.map;
@@ -298,8 +296,8 @@ describe("terrain edits reproduce a stock map's files", () => {
     expectExported(e, s);
   });
 
-  test("More Than Luck, with impassable terrain, as one stroke", async () => {
-    const s = shipped("morethanluck");
+  test("Alps, as one stroke", async () => {
+    const s = shipped("alps");
     const e = await blankEditor(s);
     paintShipped(e, s);
     expect(differences(e.terrain(), s.map, OCEAN_BIT)).toBe(0);
@@ -353,11 +351,11 @@ describe("terrain edits reproduce a stock map's files", () => {
   }, 30_000);
 
   test("a stock map's minimap doesn't depend on which tiles were painted", async () => {
-    // The generator removed a small island from Onion's minimap: the
-    // minimap tile (109, 83) is water over four land tiles. Painting one
+    // The generator removed a small island from Bosphorus Straits' minimap:
+    // the minimap tile (255, 154) is water over four land tiles. Painting one
     // of them and painting it back must leave the same minimap as not
     // painting at all.
-    const s = shipped("onion");
+    const s = shipped("bosphorusstraits");
     const stock = () =>
       editorOn(
         {
@@ -373,7 +371,7 @@ describe("terrain edits reproduce a stock map's files", () => {
     untouched.apply({ type: "end_terrain_edit" });
 
     const painted = await stock();
-    const tile = 167 * s.manifest.map.width + 219;
+    const tile = 309 * s.manifest.map.width + 511;
     const original = authored(s.map[tile]);
     painted.apply(setTerrain([tile], [original === 0x80 ? 0x81 : 0x80]));
     painted.apply(setTerrain([tile], [original]));

@@ -627,7 +627,7 @@ describe("<lobby-preset-controls> component", () => {
       name: "Casual Team",
       createdAt: 2000,
       config: {
-        gameMap: GameMapType.Europe,
+        gameMap: GameMapType.WorldSmall,
         difficulty: Difficulty.Easy,
         gameMode: GameMode.Team,
         teamCount: 4,
@@ -972,7 +972,7 @@ describe("HostLobbyModal preset integration", () => {
   });
 
   it("exports valid preset config and imports it accurately", async () => {
-    modal.selectedMap = GameMapType.Europe;
+    modal.selectedMap = GameMapType.WorldSmall;
     modal.gameMode = GameMode.Team;
     modal.selectedDifficulty = Difficulty.Hard;
     modal.teamCount = 4;
@@ -993,7 +993,7 @@ describe("HostLobbyModal preset integration", () => {
     targetModal.putGameConfig = vi.fn();
     await targetModal.importPresetConfig(exported);
 
-    expect(targetModal.selectedMap).toBe(GameMapType.Europe);
+    expect(targetModal.selectedMap).toBe(GameMapType.WorldSmall);
     expect(targetModal.gameMode).toBe(GameMode.Team);
     expect(targetModal.selectedDifficulty).toBe(Difficulty.Hard);
     expect(targetModal.teamCount).toBe(4);
@@ -1050,7 +1050,7 @@ describe("HostLobbyModal preset integration", () => {
     expect(modal.selectedPresetName).toBe("World 40 Bots");
 
     // Change map and reload preset
-    modal.selectedMap = GameMapType.Europe;
+    modal.selectedMap = GameMapType.WorldSmall;
     modal.bots = 5;
     await modal.handlePresetLoad(
       new CustomEvent("preset-load", { detail: "World 40 Bots" }),
@@ -1069,7 +1069,7 @@ describe("HostLobbyModal preset integration", () => {
 
   it("does not load preset when lobby is publicly listed", async () => {
     modal.publiclyListed = true;
-    modal.selectedMap = GameMapType.Europe;
+    modal.selectedMap = GameMapType.WorldSmall;
     modal.bots = 5;
 
     modal.lobbyPresets = [
@@ -1087,7 +1087,7 @@ describe("HostLobbyModal preset integration", () => {
       new CustomEvent("preset-load", { detail: "World 40 Bots" }),
     );
 
-    expect(modal.selectedMap).toBe(GameMapType.Europe);
+    expect(modal.selectedMap).toBe(GameMapType.WorldSmall);
     expect(modal.bots).toBe(5);
   });
 
@@ -1248,7 +1248,7 @@ describe("SinglePlayerModal preset integration", () => {
     expect(modal.lobbyPresets[0].name).toBe("SP FFA 12");
     expect(modal.selectedPresetName).toBe("SP FFA 12");
 
-    modal.selectedMap = GameMapType.Europe;
+    modal.selectedMap = GameMapType.WorldSmall;
     modal.bots = 2;
     await modal.handlePresetLoad(
       new CustomEvent("preset-load", { detail: "SP FFA 12" }),

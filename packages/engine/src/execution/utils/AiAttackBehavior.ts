@@ -118,16 +118,6 @@ export abstract class AiAttackBehavior {
     return true;
   }
 
-  /**
-   * Grows into free land we border, never by boat and never into a player.
-   * All the tutorial's nation and tribe do, so they fill their own corner
-   * and leave the new player alone.
-   */
-  expandIntoFreeLand(): boolean {
-    if (!this.hasLandBorderWithTerraNullius()) return false;
-    return this.sendLandAttack(this.game.terraNullius());
-  }
-
   findIncomingAttackPlayer(): Player | null {
     const incomingAttacks = this.player
       .incomingAttacks()
@@ -334,19 +324,14 @@ export abstract class AiAttackBehavior {
     for (let i = 0; i < shores.length; i += 10) {
       const border = shores[i];
 
-      const bx = this.game.x(border);
-      const by = this.game.y(border);
-
       for (const [dx, dy] of directions) {
-        const x1 = bx + dx;
-        const y1 = by + dy;
-        if (!this.game.isValidCoord(x1, y1)) continue;
-        if (!this.game.isWater(this.game.ref(x1, y1))) continue;
+        // Offsets fold over cube edges on a globe; -1 off a flat map.
+        const first = this.game.offset(border, dx, dy);
+        if (first < 0) continue;
+        if (!this.game.isWater(first)) continue;
 
-        const nx = bx + dx * 5;
-        const ny = by + dy * 5;
-        if (!this.game.isValidCoord(nx, ny)) continue;
-        const tile = this.game.ref(nx, ny);
+        const tile = this.game.offset(border, dx * 5, dy * 5);
+        if (tile < 0) continue;
         if (!this.game.isLand(tile)) continue;
         if (this.game.isImpassable(tile)) continue;
         if (this.game.hasOwner(tile)) continue;

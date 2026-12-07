@@ -1,7 +1,8 @@
 /**
- * PreviewMap — the cosmetic preview plays out on the real Australia map
- * (medium / 4x resolution), owned entirely by one preview player, with a few
- * fixed scene locations picked on its terrain.
+ * PreviewMap — the cosmetic preview plays out on southern Africa, cut from the
+ * World globe map (resources/preview/map.bin, a 1000 x 750 window of face F1
+ * of resources/maps/world/map.bin at x 1222, y 1298), owned entirely by one
+ * preview player, with a few fixed scene locations picked on its terrain.
  *
  * Terrain bytes use the engine's layout: bit 7 land, bit 6 shoreline, bit 5
  * ocean, bits 0-4 magnitude — the same bytes TerrainPass and RailroadPass
@@ -10,18 +11,21 @@
 
 import { computeRailTiles } from "../frame/RailroadCache";
 
-/** Dimensions of resources/maps/australia/map4x.bin (checked at load). */
+/** The preview terrain, relative to resources/. */
+export const PREVIEW_MAP_PATH = "preview/map.bin";
+
+/** Dimensions of the preview terrain (checked at load). */
 export const PREVIEW_MAP_W = 1000;
 export const PREVIEW_MAP_H = 750;
 
 /** Scene anchors on the map (tile coords). */
 export const PREVIEW_SCENE = {
-  /** Central Australia — skin anchor, nuke target, rail loop. */
-  land: { x: 520, y: 380 },
-  /** Great Australian Bight — warship / transport patrol. */
-  ocean: { x: 400, y: 600 },
-  /** Great Australian Bight's north shore: land to the north, sea south — buildings. */
-  coast: { x: 400, y: 480 },
+  /** Botswana — skin anchor, nuke target, rail loop. */
+  land: { x: 587, y: 509 },
+  /** South of the Cape — warship / transport patrol. */
+  ocean: { x: 600, y: 705 },
+  /** South Africa's south coast: land to the north, sea south — buildings. */
+  coast: { x: 580, y: 651 },
 } as const;
 
 export interface PreviewMapData {

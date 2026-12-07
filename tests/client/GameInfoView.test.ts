@@ -38,7 +38,7 @@ import { LangSelector } from "../../src/client/LangSelector";
 import { formatGameType } from "../../src/client/utilities/LobbySettingsSummary";
 
 const config: GameConfig = {
-  gameMap: GameMapType.Montreal,
+  gameMap: GameMapType.WorldSmall,
   difficulty: Difficulty.Medium,
   donateGold: false,
   donateTroops: false,
@@ -135,11 +135,11 @@ describe("GameInfoView", () => {
   });
 
   it("renders the game summary, controls, and player rows", async () => {
-    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.Montreal));
+    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.WorldSmall));
     view = mountView("game-1");
 
     await waitForRender(view, () => {
-      expect(view!.textContent).toContain(GameMapType.Montreal);
+      expect(view!.textContent).toContain(GameMapType.WorldSmall);
       expect(view!.querySelector("ranking-controls")).not.toBeNull();
       expect(view!.querySelector("section")?.getAttribute("aria-label")).toBe(
         "game_info_modal.survival_time",
@@ -149,7 +149,7 @@ describe("GameInfoView", () => {
   });
 
   it("shows the game start using the history-card date format", async () => {
-    const session = makeSession("game-1", GameMapType.Montreal);
+    const session = makeSession("game-1", GameMapType.WorldSmall);
     session.info.start = Date.UTC(2026, 3, 20, 16, 38, 22);
     fetchMock.mockResolvedValue(session);
     view = mountView("game-1");
@@ -165,7 +165,7 @@ describe("GameInfoView", () => {
   });
 
   it("uses a translated fallback for an unknown game type", async () => {
-    const session = makeSession("game-1", GameMapType.Montreal);
+    const session = makeSession("game-1", GameMapType.WorldSmall);
     session.info.config.gameType = "future-game-type" as GameType;
     fetchMock.mockResolvedValue(session);
     view = mountView("game-1");
@@ -177,15 +177,15 @@ describe("GameInfoView", () => {
   });
 
   it("replaces a failed map image with the map fallback", async () => {
-    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.Montreal));
+    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.WorldSmall));
     view = mountView("game-1");
 
     await waitForRender(view, () => {
       const image = view!.querySelector<HTMLImageElement>("[data-map-image]");
       expect(image?.getAttribute("src")).toBe(
-        `/maps/${GameMapType.Montreal}.webp`,
+        `/maps/${GameMapType.WorldSmall}.webp`,
       );
-      expect(image?.alt).toBe(GameMapType.Montreal);
+      expect(image?.alt).toBe(GameMapType.WorldSmall);
       expect(view!.querySelector("[data-map-fallback]")).toBeNull();
     });
 
@@ -201,7 +201,7 @@ describe("GameInfoView", () => {
 
   it("renders the no-winner state for a game without ranked players", async () => {
     fetchMock.mockResolvedValue(
-      makeSession("empty", GameMapType.Montreal, false),
+      makeSession("empty", GameMapType.WorldSmall, false),
     );
     view = mountView("empty");
 
@@ -235,10 +235,10 @@ describe("GameInfoView", () => {
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
       expect(fetchMock).toHaveBeenNthCalledWith(2, "retry-game");
 
-      retry.resolve(makeSession("retry-game", GameMapType.Montreal));
+      retry.resolve(makeSession("retry-game", GameMapType.WorldSmall));
       await retry.promise;
       await waitForRender(view, () => {
-        expect(view!.textContent).toContain(GameMapType.Montreal);
+        expect(view!.textContent).toContain(GameMapType.WorldSmall);
         expect(view!.textContent).not.toContain("game_info_modal.load_failed");
         expect(view!.querySelectorAll("player-row")).toHaveLength(1);
       });
@@ -248,7 +248,7 @@ describe("GameInfoView", () => {
   });
 
   it("clears rendered game state when gameId becomes null", async () => {
-    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.Montreal));
+    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.WorldSmall));
     view = mountView("game-1");
 
     await waitForRender(view, () => {
@@ -278,7 +278,7 @@ describe("GameInfoView", () => {
       expect(view!.textContent?.trim()).toBe("");
     });
 
-    pending.resolve(makeSession("pending", GameMapType.Montreal));
+    pending.resolve(makeSession("pending", GameMapType.WorldSmall));
     await pending.promise;
     await Promise.resolve();
     await view.updateComplete;
@@ -293,7 +293,7 @@ describe("GameInfoView", () => {
   });
 
   it("refreshes the stats view and translated ranking controls", async () => {
-    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.Montreal));
+    fetchMock.mockResolvedValue(makeSession("game-1", GameMapType.WorldSmall));
     view = mountView("game-1");
 
     await waitForRender(view, () => {
@@ -333,23 +333,23 @@ describe("GameInfoView", () => {
     await view.updateComplete;
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("second"));
 
-    second.resolve(makeSession("second", GameMapType.Europe));
+    second.resolve(makeSession("second", GameMapType.WorldLarge));
     await second.promise;
     await waitForRender(view, () => {
-      expect(view!.textContent).toContain(GameMapType.Europe);
+      expect(view!.textContent).toContain(GameMapType.WorldLarge);
     });
 
-    first.resolve(makeSession("first", GameMapType.Montreal));
+    first.resolve(makeSession("first", GameMapType.WorldSmall));
     await first.promise;
     await Promise.resolve();
     await view.updateComplete;
 
-    expect(view.textContent).toContain(GameMapType.Europe);
-    expect(view.textContent).not.toContain(GameMapType.Montreal);
+    expect(view.textContent).toContain(GameMapType.WorldLarge);
+    expect(view.textContent).not.toContain(GameMapType.WorldSmall);
   });
 
   it("renders Hosted visibility badge for a private game with visibleAt", async () => {
-    const session = makeSession("hosted-game", GameMapType.Montreal);
+    const session = makeSession("hosted-game", GameMapType.WorldSmall);
     session.info.config.gameType = GameType.Private;
     session.info.visibleAt = 12345;
     fetchMock.mockResolvedValue(session);
@@ -364,7 +364,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders Private visibility badge for a private game without visibleAt", async () => {
-    const session = makeSession("private-game", GameMapType.Montreal);
+    const session = makeSession("private-game", GameMapType.WorldSmall);
     session.info.config.gameType = GameType.Private;
     session.info.visibleAt = undefined;
     fetchMock.mockResolvedValue(session);
@@ -377,7 +377,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders Public visibility badge for a public game", async () => {
-    const session = makeSession("public-game", GameMapType.Montreal);
+    const session = makeSession("public-game", GameMapType.WorldSmall);
     session.info.config.gameType = GameType.Public;
     fetchMock.mockResolvedValue(session);
     view = mountView("public-game");
@@ -388,7 +388,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders Singleplayer visibility badge for a singleplayer game", async () => {
-    const session = makeSession("singleplayer-game", GameMapType.Montreal);
+    const session = makeSession("singleplayer-game", GameMapType.WorldSmall);
     session.info.config.gameType = GameType.Singleplayer;
     fetchMock.mockResolvedValue(session);
     view = mountView("singleplayer-game");
@@ -401,7 +401,7 @@ describe("GameInfoView", () => {
   });
 
   it("uses formatGameType for the mode badge", async () => {
-    const session = makeSession("mode-game", GameMapType.Montreal);
+    const session = makeSession("mode-game", GameMapType.WorldSmall);
     session.info.config.gameMode = GameMode.Team;
     session.info.config.playerTeams = 4;
     fetchMock.mockResolvedValue(session);
@@ -413,7 +413,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders Hosted visibility badge for a private game when visibleAt is 0", async () => {
-    const session = makeSession("hosted-zero-game", GameMapType.Montreal);
+    const session = makeSession("hosted-zero-game", GameMapType.WorldSmall);
     session.info.config.gameType = GameType.Private;
     session.info.visibleAt = 0;
     fetchMock.mockResolvedValue(session);
@@ -428,7 +428,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders notable lobby settings and disabled units when present", async () => {
-    const session = makeSession("modifiers-game", GameMapType.Montreal);
+    const session = makeSession("modifiers-game", GameMapType.WorldSmall);
     session.info.config.infiniteGold = true;
     session.info.config.disabledUnits = [UnitType.AtomBomb];
     fetchMock.mockResolvedValue(session);
@@ -445,7 +445,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders disabled units without mt-3 when there are no notable settings", async () => {
-    const session = makeSession("disabled-only-game", GameMapType.Montreal);
+    const session = makeSession("disabled-only-game", GameMapType.WorldSmall);
     session.info.config.bots = 400;
     session.info.config.nations = 0;
     session.info.config.disabledUnits = [UnitType.AtomBomb];
@@ -462,7 +462,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders only notable settings when disabledUnits is empty", async () => {
-    const session = makeSession("settings-only-game", GameMapType.Montreal);
+    const session = makeSession("settings-only-game", GameMapType.WorldSmall);
     session.info.config.infiniteGold = true;
     session.info.config.disabledUnits = [];
     fetchMock.mockResolvedValue(session);
@@ -476,7 +476,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders host cheats alongside settings and disabled units when present", async () => {
-    const session = makeSession("cheats-game", GameMapType.Montreal);
+    const session = makeSession("cheats-game", GameMapType.WorldSmall);
     session.info.config.infiniteGold = true;
     session.info.config.disabledUnits = [UnitType.AtomBomb];
     session.info.config.hostCheats = { infiniteTroops: true };
@@ -493,7 +493,7 @@ describe("GameInfoView", () => {
   });
 
   it("renders modifiers container when host cheats are the only modifier", async () => {
-    const session = makeSession("cheats-only-game", GameMapType.Montreal);
+    const session = makeSession("cheats-only-game", GameMapType.WorldSmall);
     session.info.config.bots = 400;
     session.info.config.nations = 0;
     session.info.config.disabledUnits = [];
@@ -513,7 +513,7 @@ describe("GameInfoView", () => {
   });
 
   it("does not render modifiers container when there are none", async () => {
-    const session = makeSession("clean-game", GameMapType.Montreal);
+    const session = makeSession("clean-game", GameMapType.WorldSmall);
     session.info.config.bots = 400;
     session.info.config.nations = 0;
     session.info.config.disabledUnits = [];
@@ -526,7 +526,7 @@ describe("GameInfoView", () => {
   });
 
   it("does not render modifiers container when disabledUnits is undefined and settings are default", async () => {
-    const session = makeSession("undefined-disabled", GameMapType.Montreal);
+    const session = makeSession("undefined-disabled", GameMapType.WorldSmall);
     session.info.config.bots = 400;
     session.info.config.nations = 0;
     session.info.config.disabledUnits = undefined;
@@ -539,7 +539,7 @@ describe("GameInfoView", () => {
   });
 
   it("hides the default gold multiplier and win threshold", async () => {
-    const session = makeSession("defaults-game", GameMapType.Montreal);
+    const session = makeSession("defaults-game", GameMapType.WorldSmall);
     session.info.config.bots = 400;
     session.info.config.nations = 0;
     session.info.config.goldMultiplier = 1;
@@ -554,7 +554,7 @@ describe("GameInfoView", () => {
   });
 
   it("shows a PvP immunity of 0 as 0s", async () => {
-    const session = makeSession("no-immunity-game", GameMapType.Montreal);
+    const session = makeSession("no-immunity-game", GameMapType.WorldSmall);
     session.info.config.bots = 400;
     session.info.config.nations = 0;
     session.info.config.spawnImmunityDuration = 0;

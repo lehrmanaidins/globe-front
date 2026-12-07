@@ -136,7 +136,7 @@ describe("replay processor", () => {
 
     const h = openReader(replay).header;
     expect(h.numLandTiles).toBe(
-      (await mapLoader.getMapData(GameMapType.Pangaea).manifest()).map
+      (await mapLoader.getMapData(GameMapType.WorldSmall).manifest()).map
         .num_land_tiles,
     );
     // The header carries exactly what live clients received - no stats or
@@ -213,7 +213,7 @@ describe("replay processor", () => {
     async function shortRecord() {
       const { record } = await playAndArchive({
         gameID: "procHASH1",
-        config: config({ gameMap: GameMapType.Onion, bots: 5 }),
+        config: config({ gameMap: GameMapType.WorldLarge, bots: 5 }),
         players: [human(1)],
         ticks: 65,
         intents: (game, t) =>

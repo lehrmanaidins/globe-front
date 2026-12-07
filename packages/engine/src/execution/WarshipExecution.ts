@@ -791,16 +791,19 @@ export class WarshipExecution implements Execution {
     }
 
     while (expandCount < 3) {
-      const x =
-        this.mg.x(patrolTile) +
-        this.random.nextInt(-warshipPatrolRange / 2, warshipPatrolRange / 2);
-      const y =
-        this.mg.y(patrolTile) +
-        this.random.nextInt(-warshipPatrolRange / 2, warshipPatrolRange / 2);
-      if (!this.mg.isValidCoord(x, y)) {
+      const dx = this.random.nextInt(
+        -warshipPatrolRange / 2,
+        warshipPatrolRange / 2,
+      );
+      const dy = this.random.nextInt(
+        -warshipPatrolRange / 2,
+        warshipPatrolRange / 2,
+      );
+      // -1 off a flat map's edge; a globe folds over cube edges.
+      const tile = this.mg.offset(patrolTile, dx, dy);
+      if (tile < 0) {
         continue;
       }
-      const tile = this.mg.ref(x, y);
       if (
         !this.mg.isWater(tile) ||
         (!allowShoreline && this.mg.isShoreline(tile))

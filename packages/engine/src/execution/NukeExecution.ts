@@ -105,19 +105,16 @@ export class NukeExecution implements Execution {
         radiiSq[i] = prev[i] * 0.6 + prev[l] * 0.2 + prev[r] * 0.2;
       }
 
-      const cx = this.mg.x(this.dst);
-      const cy = this.mg.y(this.dst);
       const outer = magnitude.outer;
 
+      // Offsets from the target, row by row: off a flat map's edge offset
+      // is -1; on a globe it folds over cube edges (a tile two offsets fold
+      // onto near a cube corner is added once).
       const result = new TileSet();
-      const x0 = Math.max(0, cx - outer);
-      const y0 = Math.max(0, cy - outer);
-      const x1 = Math.min(this.mg.width() - 1, cx + outer);
-      const y1 = Math.min(this.mg.height() - 1, cy + outer);
-      for (let py = y0; py <= y1; py++) {
-        for (let px = x0; px <= x1; px++) {
-          const dx = px - cx;
-          const dy = py - cy;
+      for (let dy = -outer; dy <= outer; dy++) {
+        for (let dx = -outer; dx <= outer; dx++) {
+          const tile = this.mg.offset(this.dst, dx, dy);
+          if (tile < 0) continue;
           const d2 = dx * dx + dy * dy;
           if (d2 > outer2) continue;
           if (d2 > inner2) {
@@ -129,7 +126,6 @@ export class NukeExecution implements Execution {
             const threshold = radiiSq[i0] * (1 - frac) + radiiSq[i1] * frac;
             if (d2 > threshold) continue;
           }
-          const tile = this.mg.ref(px, py);
           if (this.mg.isImpassable(tile)) continue;
           result.add(tile);
         }

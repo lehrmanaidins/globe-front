@@ -1025,8 +1025,7 @@ export class PlayerInfoOverlay extends LitElement implements Controller {
   }
 
   render() {
-    // The onboarding tutorial keeps the screen to its own guide.
-    if (!this._isActive || this.game.config().gameConfig().tutorial === true) {
+    if (!this._isActive) {
       return html``;
     }
 

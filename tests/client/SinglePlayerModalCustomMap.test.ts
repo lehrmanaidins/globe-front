@@ -133,11 +133,11 @@ describe("SinglePlayerModal custom maps", () => {
     const { modal, joins } = createModal();
     await pick(modal);
 
-    modal.handleMapSelection(GameMapType.Africa);
+    modal.handleMapSelection(GameMapType.WorldSmall);
     await modal.startGame();
 
     const config = joins[0].gameStartInfo.config;
-    expect(config.gameMap).toBe(GameMapType.Africa);
+    expect(config.gameMap).toBe(GameMapType.WorldSmall);
     expect(config.customMap).toBeUndefined();
     expect(bundleModule.useScenarioMap).not.toHaveBeenCalled();
   });
@@ -153,7 +153,7 @@ describe("SinglePlayerModal custom maps", () => {
     // Start waits for the download.
     expect(modal.customMap.download).toBe("loading");
     expect(modal.customMapReady()).toBe(false);
-    modal.handleMapSelection(GameMapType.Africa);
+    modal.handleMapSelection(GameMapType.WorldSmall);
     finish(downloaded());
     await picking;
 

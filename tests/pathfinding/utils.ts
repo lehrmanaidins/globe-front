@@ -254,7 +254,7 @@ export async function setupFromPath(
 
   const config = new TestConfig(
     {
-      gameMap: GameMapType.Asia,
+      gameMap: GameMapType.WorldSmall,
       gameMapSize: GameMapSize.Normal,
       gameMode: GameMode.FFA,
       gameType: GameType.Singleplayer,

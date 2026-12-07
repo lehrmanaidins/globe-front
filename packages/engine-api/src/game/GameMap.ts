@@ -65,6 +65,29 @@ export interface GameMap {
   terrainType(ref: TileRef): TerrainType;
   forEachTile(fn: (tile: TileRef) => void): void;
 
+  /**
+   * The tile (dx, dy) tiles from ref, or -1 off the map. On a globe map the
+   * offset is measured in ref's cube face and folds over cube edges, so it
+   * is never off the map; use it, not ref(x(t) + dx, ...), for anything
+   * spatial.
+   */
+  offset(ref: TileRef, dx: number, dy: number): TileRef;
+  /**
+   * Where `to` lies relative to `from` in tiles: [x(to) - x(from),
+   * y(to) - y(from)] on a flat map; on a globe, measured in from's cube face
+   * with to's face unfolded next to it. The pair is reused by the next call:
+   * read it at once.
+   */
+  delta(from: TileRef, to: TileRef): readonly [number, number];
+  /** Tiles along a cube face's side on a globe map; 0 on a flat map. */
+  cubeFaceSize(): number;
+  /**
+   * Whether some neighbour of the tile is not the flat grid's: a tile on the
+   * outer ring of a globe's cube face (or void). Always false on a flat map.
+   * Code that steps with ref +- 1 / +- width checks it to fold correctly.
+   */
+  isFaceEdge(ref: TileRef): boolean;
+
   manhattanDist(c1: TileRef, c2: TileRef): number;
   euclideanDistSquared(c1: TileRef, c2: TileRef): number;
   circleSearch(

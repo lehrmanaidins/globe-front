@@ -76,7 +76,7 @@ test("processing on the engine worker makes the same replay", async () => {
   const port = connect();
   const { record } = await playAndArchive({
     gameID: "procWRKR1",
-    config: config({ gameMap: GameMapType.Onion, bots: 5 }),
+    config: config({ gameMap: GameMapType.WorldSmall, bots: 5 }),
     players: [human(1)],
     // More turns than one run_turns message takes.
     ticks: 230,
@@ -95,19 +95,19 @@ test("processing on the engine worker makes the same replay", async () => {
 }, 60_000);
 
 test("a game the engine can't start fails with the engine's reason", async () => {
-  const onion = await loadMapFiles(
+  const bosphorus = await loadMapFiles(
     mapLoader,
-    GameMapType.Onion,
+    GameMapType.WorldSmall,
     GameMapSize.Normal,
   );
   const gameStart = {
     gameID: "procWRKR2",
     lobbyCreatedAt: 1_700_000_000_000,
-    config: config({ gameMap: GameMapType.Pangaea }),
+    config: config({ gameMap: GameMapType.WorldLarge }),
     players: [human(1)],
   };
   // Answered at once, not after the init timeout.
-  await expect(startWorkerEngine(connect(), gameStart, onion)).rejects.toThrow(
-    /couldn't start the game: .*the files passed are/,
-  );
+  await expect(
+    startWorkerEngine(connect(), gameStart, bosphorus),
+  ).rejects.toThrow(/couldn't start the game: .*the files passed are/);
 }, 10_000);

@@ -32,8 +32,11 @@ export class AStarWater implements PathFinder<number> {
   private readonly numNodes: number;
   private readonly heuristicWeight: number;
   private readonly maxIterations: number;
+  private readonly map: GameMap;
+  private readonly nb: TileRef[] = [0, 0, 0, 0];
 
   constructor(map: GameMap, config?: AStarWaterConfig) {
+    this.map = map;
     this.terrain = (map as any).terrain as Uint8Array;
     this.width = map.width();
     this.numNodes = map.width() * map.height();
@@ -49,6 +52,7 @@ export class AStarWater implements PathFinder<number> {
   }
 
   findPath(start: number | number[], goal: number): number[] | null {
+    if (this.map.cubeFaceSize() > 0) return this.findPathGlobe(start, goal);
     this.stamp++;
     if (this.stamp > 0xffffffff) {
       this.closedStamp.fill(0);
@@ -235,6 +239,85 @@ export class AStarWater implements PathFinder<number> {
       }
     }
 
+    return null;
+  }
+
+  /**
+   * findPath on a globe map: the same costs and heuristic, with neighbours
+   * folded over cube edges and positions measured from the goal
+   * (GameMap.delta), so a route over a cube edge costs what it walks.
+   */
+  private findPathGlobe(
+    start: number | number[],
+    goal: number,
+  ): number[] | null {
+    this.stamp++;
+    if (this.stamp > 0xffffffff) {
+      this.closedStamp.fill(0);
+      this.gScoreStamp.fill(0);
+      this.stamp = 1;
+    }
+    const stamp = this.stamp;
+    const map = this.map;
+    const terrain = this.terrain;
+    const closedStamp = this.closedStamp;
+    const gScoreStamp = this.gScoreStamp;
+    const gScore = this.gScore;
+    const cameFrom = this.cameFrom;
+    const queue = this.queue;
+    const weight = this.heuristicWeight;
+    const landMask = 1 << LAND_BIT;
+    const nb = this.nb;
+
+    queue.clear();
+    const starts = Array.isArray(start) ? start : [start];
+
+    // start -> goal, in the goal's frame, for the cross-product tie-breaker.
+    const d0 = map.delta(goal, starts[0]);
+    const dxGoal = -d0[0];
+    const dyGoal = -d0[1];
+    const crossNorm = Math.max(1, Math.abs(dxGoal) + Math.abs(dyGoal));
+
+    for (const s of starts) {
+      gScore[s] = 0;
+      gScoreStamp[s] = stamp;
+      cameFrom[s] = -1;
+      const d = map.delta(goal, s);
+      queue.push(s, weight * BASE_COST * (Math.abs(d[0]) + Math.abs(d[1])));
+    }
+
+    let iterations = this.maxIterations;
+    while (!queue.isEmpty()) {
+      if (--iterations <= 0) return null;
+      const current = queue.pop();
+      if (closedStamp[current] === stamp) continue;
+      closedStamp[current] = stamp;
+      if (current === goal) return this.buildPath(goal);
+
+      const currentG = gScore[current];
+      const k = map.neighbors4(current, nb);
+      for (let i = 0; i < k; i++) {
+        const neighbor = nb[i];
+        const neighborTerrain = terrain[neighbor];
+        if (closedStamp[neighbor] === stamp) continue;
+        if (neighbor !== goal && (neighborTerrain & landMask) !== 0) continue;
+        const cost =
+          BASE_COST + getMagnitudePenalty(neighborTerrain & MAGNITUDE_MASK);
+        const tentativeG = currentG + cost;
+        if (gScoreStamp[neighbor] === stamp && tentativeG >= gScore[neighbor])
+          continue;
+        cameFrom[neighbor] = current;
+        gScore[neighbor] = tentativeG;
+        gScoreStamp[neighbor] = stamp;
+        const d = map.delta(goal, neighbor);
+        const h = weight * BASE_COST * (Math.abs(d[0]) + Math.abs(d[1]));
+        const cross = Math.abs(dxGoal * d[1] - dyGoal * d[0]);
+        const tie = Math.floor(
+          (cross * (COST_SCALE - 1)) / crossNorm / crossNorm,
+        );
+        queue.push(neighbor, tentativeG + h + tie);
+      }
+    }
     return null;
   }
 

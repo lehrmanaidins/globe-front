@@ -16,29 +16,29 @@ import { customElement, state } from "lit/decorators.js";
 import Countries from "resources/countries.json" with { type: "json" };
 import { getUserMe } from "./Api";
 import { currentPublicId, userAuth } from "./Auth";
-import "./components/baseComponents/Button";
 import { BaseModal } from "./components/BaseModal";
+import "./components/baseComponents/Button";
 import {
   cosmeticDisplayName,
   cosmeticSelectionLabel,
 } from "./components/CosmeticPresentation";
+import { cardChangeLine } from "./components/inventory/CardChangeText";
 import "./components/CosmeticPreviewModal";
 import "./components/inventory/InventoryBuyDialog";
-import { cardChangeLine } from "./components/inventory/CardChangeText";
 import { CardEditor } from "./components/inventory/CardDraft";
-import "./components/inventory/CardUnsavedDialog";
 import type { CardGuardChoice } from "./components/inventory/CardUnsavedDialog";
-import "./components/inventory/InventoryCardTab";
+import "./components/inventory/CardUnsavedDialog";
 import { EFFECT_SLOTS } from "./components/inventory/EffectSlots";
-import "./components/inventory/InventoryEffectList";
+import "./components/inventory/InventoryCardTab";
 import type { EffectRow } from "./components/inventory/InventoryEffectList";
-import "./components/inventory/InventoryItemTile";
+import "./components/inventory/InventoryEffectList";
 import type { InventoryItemTile } from "./components/inventory/InventoryItemTile";
-import "./components/inventory/InventoryYourLook";
+import "./components/inventory/InventoryItemTile";
 import type {
   YourLookEffect,
   YourLookSlot,
 } from "./components/inventory/InventoryYourLook";
+import "./components/inventory/InventoryYourLook";
 import {
   compareTiles,
   type ItemState,
@@ -49,13 +49,13 @@ import {
   peekPendingEquip,
   rememberPendingEquip,
 } from "./components/inventory/PendingEquip";
-import "./components/InventoryLoadoutBar";
 import type {
   InventoryCategory,
   InventoryLoadoutEntry,
 } from "./components/InventoryLoadoutBar";
-import "./components/inventory/InventoryLoadoutSelect";
+import "./components/InventoryLoadoutBar";
 import { ProgressiveList } from "./components/ProgressiveList";
+import "./components/inventory/InventoryLoadoutSelect";
 import { modalHeader } from "./components/ui/ModalHeader";
 import { signedOutNotice } from "./components/ui/SignedOutNotice";
 import {
@@ -73,6 +73,7 @@ import {
 import { COSMETICS_CHANGED } from "./Experiments";
 import { modalRouter } from "./ModalRouter";
 import { type PricedItem, saleEndsAt } from "./ShownPrice";
+import { storeEnabled } from "./StoreSwitch";
 import {
   type CosmeticLoadout,
   CROWN_KEY,
@@ -905,7 +906,10 @@ export class InventoryModal extends BaseModal {
     ></inventory-item-tile>`;
   }
 
-  private renderStoreTile(category: InventoryCategory): TemplateResult {
+  private renderStoreTile(
+    category: InventoryCategory,
+  ): TemplateResult | typeof nothing {
+    if (!storeEnabled()) return nothing;
     return html`<button
       type="button"
       data-inventory-store-tile
@@ -921,7 +925,8 @@ export class InventoryModal extends BaseModal {
     </button>`;
   }
 
-  private renderBrowseStore(): TemplateResult {
+  private renderBrowseStore(): TemplateResult | typeof nothing {
+    if (!storeEnabled()) return nothing;
     return html`<button
       type="button"
       data-inventory-browse-store
@@ -1545,6 +1550,7 @@ export class InventoryModal extends BaseModal {
   /** The Store's cosmetics; `"card"` for its Card tab, or an item key
    * (`<type>:<name>`) to open on. */
   private openStore(target?: string) {
+    if (!storeEnabled()) return;
     this.leaveThen(() => {
       this.close();
       window.location.hash =

@@ -1117,6 +1117,18 @@ export class GameView implements GameLike {
   forEachTile(fn: (tile: TileRef) => void): void {
     return this._map.forEachTile(fn);
   }
+  offset(ref: TileRef, dx: number, dy: number): TileRef {
+    return this._map.offset(ref, dx, dy);
+  }
+  delta(from: TileRef, to: TileRef): readonly [number, number] {
+    return this._map.delta(from, to);
+  }
+  cubeFaceSize(): number {
+    return this._map.cubeFaceSize();
+  }
+  isFaceEdge(ref: TileRef): boolean {
+    return this._map.isFaceEdge(ref);
+  }
   manhattanDist(c1: TileRef, c2: TileRef): number {
     return this._map.manhattanDist(c1, c2);
   }

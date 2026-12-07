@@ -103,10 +103,18 @@ export class MirvExecution implements Execution {
     this.baseX = this.mg.x(this.dst);
     this.baseY = this.mg.y(this.dst);
     this.gridWidth = Math.ceil((this.range * 2) / this.minimumSpread) + 2;
-    this.minX = Math.max(0, this.baseX - this.range);
-    this.maxX = Math.min(this.mg.width() - 1, this.baseX + this.range);
-    this.minY = Math.max(0, this.baseY - this.range);
-    this.maxY = Math.min(this.mg.height() - 1, this.baseY + this.range);
+    if (this.globe()) {
+      // No map edge to clip the spread to.
+      this.minX = this.baseX - this.range;
+      this.maxX = this.baseX + this.range;
+      this.minY = this.baseY - this.range;
+      this.maxY = this.baseY + this.range;
+    } else {
+      this.minX = Math.max(0, this.baseX - this.range);
+      this.maxX = Math.min(this.mg.width() - 1, this.baseX + this.range);
+      this.minY = Math.max(0, this.baseY - this.range);
+      this.maxY = Math.min(this.mg.height() - 1, this.baseY + this.range);
+    }
     this.stagedTargets = [this.dst];
     this.spatialGrid = this.buildOverlapGrid(this.stagedTargets);
   }
@@ -140,9 +148,11 @@ export class MirvExecution implements Execution {
           this.player.updateRelation(this.targetPlayer, -100);
         }
       }
-      const x = Math.floor((this.baseX + this.mg.x(this.nuke.tile())) / 2);
-      const y = Math.max(0, this.baseY - 500) + 50;
-      this.separateDst = this.mg.ref(x, y);
+      const x = Math.floor((this.baseX + this.vx(this.nuke.tile())) / 2);
+      const y = this.globe()
+        ? this.baseY - 450
+        : Math.max(0, this.baseY - 500) + 50;
+      this.separateDst = this.vtile(x, y);
 
       this.speed = this.calculateDeterministicSpeed(
         this.spawnTile,
@@ -315,9 +325,37 @@ export class MirvExecution implements Execution {
     this.nuke.delete(false);
   }
 
+  private globe(): boolean {
+    return this.mg.cubeFaceSize() > 0;
+  }
+
+  /**
+   * A tile's x/y for the spread around the target: map x/y on a flat map;
+   * on a globe the target's x/y plus where the tile lies from it
+   * (GameMap.delta), as cube faces around the target lie apart in the map.
+   */
+  private vx(t: TileRef): number {
+    return this.globe()
+      ? this.baseX + this.mg.delta(this.dst, t)[0]
+      : this.mg.x(t);
+  }
+
+  private vy(t: TileRef): number {
+    return this.globe()
+      ? this.baseY + this.mg.delta(this.dst, t)[1]
+      : this.mg.y(t);
+  }
+
+  /** The tile at spread x/y (see vx). */
+  private vtile(x: number, y: number): TileRef {
+    return this.globe()
+      ? this.mg.offset(this.dst, x - this.baseX, y - this.baseY)
+      : this.mg.ref(x, y);
+  }
+
   private addToGrid(grid: Int32Array, tile: TileRef): void {
-    const relX = this.mg.x(tile) - this.baseX + this.range;
-    const relY = this.mg.y(tile) - this.baseY + this.range;
+    const relX = this.vx(tile) - this.baseX + this.range;
+    const relY = this.vy(tile) - this.baseY + this.range;
     const cx = Math.floor(relX / this.minimumSpread);
     const cy = Math.floor(relY / this.minimumSpread);
     if (cx < 0 || cx >= this.gridWidth || cy < 0 || cy >= this.gridWidth) {
@@ -335,8 +373,8 @@ export class MirvExecution implements Execution {
 
   private removeFromGrid(tile: TileRef): void {
     if (this.spatialGrid.length === 0) return;
-    const relX = this.mg.x(tile) - this.baseX + this.range;
-    const relY = this.mg.y(tile) - this.baseY + this.range;
+    const relX = this.vx(tile) - this.baseX + this.range;
+    const relY = this.vy(tile) - this.baseY + this.range;
     const cx = Math.floor(relX / this.minimumSpread);
     const cy = Math.floor(relY / this.minimumSpread);
     if (cx < 0 || cx >= this.gridWidth || cy < 0 || cy >= this.gridWidth) {
@@ -377,7 +415,7 @@ export class MirvExecution implements Execution {
         continue;
       }
 
-      const tile = this.mg.ref(x, y);
+      const tile = this.vtile(x, y);
 
       if (this.mg.owner(tile) !== this.targetPlayer) continue;
       if (!this.mg.isLand(tile) || this.mg.isImpassable(tile)) continue;
@@ -426,9 +464,9 @@ export class MirvExecution implements Execution {
           const t = this.spatialGrid[baseOffset + i];
           if (t === -1) break;
 
-          const dx = Math.abs(x - this.mg.x(t));
+          const dx = Math.abs(x - this.vx(t));
           if (dx < this.minimumSpread) {
-            const dy = Math.abs(y - this.mg.y(t));
+            const dy = Math.abs(y - this.vy(t));
             if (dx + dy < this.minimumSpread) {
               return true;
             }

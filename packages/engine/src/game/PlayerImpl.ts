@@ -669,23 +669,17 @@ export class PlayerImpl implements Player {
       // Visit every 10th shore tile.
       if (shoreIdx++ % 10 !== 0) continue;
 
-      const bx = map.x(border);
-      const by = map.y(border);
-
       for (let d = 0; d < 4; d++) {
         const dx = SHORE_DIRECTIONS_DX[d];
         const dy = SHORE_DIRECTIONS_DY[d];
         // Only follow directions that immediately enter water; land-adjacent
         // directions are already covered by the direct neighbors() loop.
-        const x1 = bx + dx;
-        const y1 = by + dy;
-        if (!map.isValidCoord(x1, y1) || !map.isWater(map.ref(x1, y1)))
-          continue;
+        // offset folds over cube edges on a globe, -1 off a flat map.
+        const first = map.offset(border, dx, dy);
+        if (first < 0 || !map.isWater(first)) continue;
 
-        const nx = bx + dx * 5;
-        const ny = by + dy * 5;
-        if (!map.isValidCoord(nx, ny)) continue;
-        const tile = map.ref(nx, ny);
+        const tile = map.offset(border, dx * 5, dy * 5);
+        if (tile < 0) continue;
         if (!map.isLand(tile)) continue;
         if (map.isImpassable(tile)) continue;
         if (!map.hasOwner(tile) && map.hasFallout(tile)) continue;
@@ -1771,13 +1765,11 @@ export class PlayerImpl implements Player {
     // Set per call (nation placement calls this per candidate tile). The
     // stable sort below keeps that order for ties and callers take the first entry.
     const map = this.mg.map();
-    const w = map.width();
-    const cx = tile % w;
-    const cy = (tile / w) | 0;
     const smallID = this.smallID();
     const inside = (t: TileRef): boolean => {
-      const dx = (t % w) - cx;
-      const dy = ((t / w) | 0) - cy;
+      const d = map.delta(tile, t);
+      const dx = d[0];
+      const dy = d[1];
       return (
         dx * dx + dy * dy < searchRadiusSquared && map.ownerID(t) === smallID
       );

@@ -602,12 +602,11 @@ export class NationStructureBehavior implements NukeFund {
     const searchRadius = Math.ceil(maxDist);
     for (let attempt = 0; attempt < DEFENSE_POST_SAMPLE_ATTEMPTS; attempt++) {
       const anchor = this.random.randElement(anchors);
-      const ax = game.x(anchor);
-      const ay = game.y(anchor);
-      const x = this.random.nextInt(ax - searchRadius, ax + searchRadius + 1);
-      const y = this.random.nextInt(ay - searchRadius, ay + searchRadius + 1);
-      if (!game.isValidCoord(x, y)) continue;
-      const t = game.ref(x, y);
+      // Same draws as around the anchor's x/y: nextInt is shift-invariant.
+      const dx = this.random.nextInt(-searchRadius, searchRadius + 1);
+      const dy = this.random.nextInt(-searchRadius, searchRadius + 1);
+      const t = game.offset(anchor, dx, dy);
+      if (t < 0) continue;
       if (game.owner(t) !== player) continue;
       if (nearExistingPost(t)) continue;
       let nearestSquared = Infinity;

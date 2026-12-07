@@ -20,7 +20,7 @@ describe("FetchGameMapLoader", () => {
     const loader = new FetchGameMapLoader(
       (path) => `/_assets/maps/${path}.hashed`,
     );
-    const mapData = loader.getMapData(GameMapType.BritanniaClassic);
+    const mapData = loader.getMapData(GameMapType.WorldSmall);
 
     expect(mapData.webpPath).toBe(
       "/_assets/maps/britanniaclassic/thumbnail.webp.hashed",
@@ -47,7 +47,7 @@ describe("FetchGameMapLoader", () => {
     );
 
     const loader = new FetchGameMapLoader("/maps");
-    const mapData = loader.getMapData(GameMapType.China);
+    const mapData = loader.getMapData(GameMapType.WorldLarge);
 
     await expect(mapData.layerImage("label", false)).resolves.toBe(bitmap);
     expect(fetchMock).toHaveBeenLastCalledWith("/maps/china/label.webp");

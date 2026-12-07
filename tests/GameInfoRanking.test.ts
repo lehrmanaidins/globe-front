@@ -21,7 +21,7 @@ import {
 
 describe("Ranking class", () => {
   const mockConfig: GameConfig = {
-    gameMap: GameMapType.Montreal,
+    gameMap: GameMapType.WorldSmall,
     difficulty: Difficulty.Medium,
     donateGold: false,
     donateTroops: false,

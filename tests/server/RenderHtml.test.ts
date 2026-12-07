@@ -390,14 +390,9 @@ describe("RenderHtml environment-only render", () => {
     expect(config.serverHost).toBe("blue.openfront.io");
   });
 
-  it("renders valid Schema.org VideoGame JSON-LD", async () => {
+  it("carries no Schema.org listing of OpenFront's site", async () => {
+    // Globe Front dropped the JSON-LD that described openfront.io.
     const html = await renderHtmlContent(REAL_TEMPLATE);
-    const match = html.match(
-      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/,
-    );
-    expect(match).not.toBeNull();
-    const data = JSON.parse(match![1]);
-    expect(data["@type"]).toBe("VideoGame");
-    expect(data.name).toBe("OpenFront");
+    expect(html).not.toContain('<script type="application/ld+json">');
   });
 });

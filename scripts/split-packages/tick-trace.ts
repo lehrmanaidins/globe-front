@@ -124,7 +124,7 @@ const GAMES: TraceGame[] = [
   recordGame("1v1", "dYgXAeSUug"),
   recordGame("team", "dEKTPuqCtD"),
   recordGame("ffa", "dFHzwiiARh"),
-  nationsOnlyGame("nations-europe", GameMapType.Europe),
+  nationsOnlyGame("nations-world-small", GameMapType.WorldSmall),
   nationsOnlyGame("nations-world", GameMapType.World),
 ];
 
