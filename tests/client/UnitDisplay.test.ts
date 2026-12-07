@@ -89,6 +89,7 @@ const UNIT_OF_KEY: Record<string, UnitType> = {
   atom_bomb: UnitType.AtomBomb,
   hydrogen_bomb: UnitType.HydrogenBomb,
   mirv: UnitType.MIRV,
+  rod_from_god: UnitType.RodFromGod,
 };
 
 /** Opens a unit's category and returns its row in the list. */
@@ -1687,12 +1688,13 @@ describe("why a unit cannot be built", () => {
   test("a disabled unit has no tile and cannot be built", async () => {
     const { display } = makeDisplay(null, [UnitType.AtomBomb]);
     try {
-      own(display, 1000n, [UnitType.MissileSilo]);
+      own(display, 1000n, [UnitType.MissileSilo, UnitType.Satellite]);
       await settle(display);
 
       expect(await openItem(display, "atom_bomb")).toBeNull();
       expect((display as any).canBuild(UnitType.AtomBomb)).toBe(false);
-      expect((await tile(display, "hydrogen_bomb"))?.dataset.buildState).toBe(
+      // The other offensive weapon, dropped from my satellite, still can be.
+      expect((await tile(display, "rod_from_god"))?.dataset.buildState).toBe(
         "ready",
       );
     } finally {
@@ -1738,8 +1740,8 @@ describe("why a unit cannot be built", () => {
       display.requestUpdate();
       await settle(display);
       expect(player.gold).toHaveBeenCalledTimes(1);
-      // Once per prerequisite: silo, port, launch complex, airport.
-      expect(player.units).toHaveBeenCalledTimes(4);
+      // Once per prerequisite: silo, port, launch complex, satellite, airport.
+      expect(player.units).toHaveBeenCalledTimes(5);
     } finally {
       display.remove();
     }

@@ -202,6 +202,7 @@ const PREREQUISITE_TYPES = [
   UnitType.MissileSilo,
   UnitType.Port,
   UnitType.LaunchComplex,
+  UnitType.Satellite,
   UnitType.Airport,
 ] as const;
 
@@ -218,8 +219,10 @@ function prerequisitesOf(type: UnitType): readonly UnitType[] {
     case UnitType.Submarine:
       return [UnitType.Port];
     case UnitType.Satellite:
-    case UnitType.RodFromGod:
       return [UnitType.LaunchComplex];
+    case UnitType.RodFromGod:
+      // Dropped from a satellite in orbit.
+      return [UnitType.Satellite];
     case UnitType.Bomber:
     case UnitType.Paratrooper:
       return [UnitType.Airport];

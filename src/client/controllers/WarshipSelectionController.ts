@@ -14,11 +14,21 @@ import {
   WarshipSelectionBoxUpdateEvent,
 } from "../InputHandler";
 import { MapRenderer } from "../render/gl";
+import renderSettings from "../render/gl/render-settings.json";
 import { TransformHandler } from "../TransformHandler";
 import { MoveWarshipIntentEvent } from "../Transport";
 import { GameView, UnitView } from "../view";
 
 const WARSHIP_SELECTION_RADIUS = 10;
+/** Satellites in orbit are drawn this high (globe radii; OrbitTracker's altitude). */
+const ORBIT_ALTITUDE = renderSettings.orbit.altitudeRadii;
+/** How near (screen px) a click must be to where a craft in orbit is drawn to pick it. */
+const ORBITAL_PICK_PX = 28;
+
+const isSatellite = (u: UnitView) => u.type() === UnitType.Satellite;
+/** Up in orbit: picked where drawn, in the sky, over land or sea. (Rods
+ *  from god are fired at a target like nukes, so they aren't picked.) */
+const isOrbital = isSatellite;
 
 /**
  * Controller for warship selection state + click handling.
@@ -32,12 +42,13 @@ const WARSHIP_SELECTION_RADIUS = 10;
  * click controller. The "Controller" pattern: main-thread analog of the
  * worker's Execution (init + tick + event subscriptions).
  */
-/** Units a click or a box selects and sends: ships, and rods from god (whose
- *  move order is where to drop). */
+/** Units a click selects: ships, and satellites (which take no orders:
+ *  selected, they show the ground they sweep and their path). A box selects
+ *  all but satellites. */
 const SELECTABLE_TYPES = [
   UnitType.Warship,
   UnitType.Submarine,
-  UnitType.RodFromGod,
+  UnitType.Satellite,
 ] as const;
 
 export class WarshipSelectionController implements Controller {
@@ -144,26 +155,61 @@ export class WarshipSelectionController implements Controller {
     if (this.dragRectEl !== null) this.dragRectEl.style.display = "none";
   }
 
+  /** Where a unit is drawn on screen: a satellite up in orbit, the rest on the map. */
+  private screenPos(unit: UnitView): { x: number; y: number } {
+    const cell = new Cell(this.game.x(unit.tile()), this.game.y(unit.tile()));
+    return isOrbital(unit)
+      ? this.transformHandler.airToScreenCoordinates(
+          cell,
+          this.drawnAltitude(unit),
+        )
+      : this.transformHandler.worldToScreenCoordinates(cell);
+  }
+
+  /**
+   * How high a satellite is drawn (globe radii), as OrbitTracker draws it:
+   * rising while it climbs, at orbit height once up.
+   */
+  private drawnAltitude(unit: UnitView): number {
+    if (unit.isUnderConstruction()) {
+      const start = unit.state.constructionStartTick;
+      const ticks = this.game.config().orbitalLaunchTicks();
+      const c =
+        start === null || ticks <= 0
+          ? 0
+          : Math.min(1, Math.max(0, (this.game.ticks() - start) / ticks));
+      return ORBIT_ALTITUDE * (1 - (1 - c) * (1 - c));
+    }
+    return ORBIT_ALTITUDE;
+  }
+
   /**
    * Find player-owned warships near the given cell, sorted by distance.
+   * Satellites are up in orbit: with the click's screen position they're
+   * picked where they're drawn, ahead of any ship.
    */
-  private findWarshipsNearCell(clickRef: TileRef): UnitView[] {
+  private findWarshipsNearCell(
+    clickRef: TileRef,
+    screen?: { x: number; y: number },
+  ): UnitView[] {
     const myPlayer = this.game.myPlayer();
     if (!myPlayer) return [];
+    const key = (unit: UnitView): number => {
+      if (screen !== undefined && isOrbital(unit)) {
+        const p = this.screenPos(unit);
+        const d = Math.hypot(p.x - screen.x, p.y - screen.y);
+        return d <= ORBITAL_PICK_PX ? d - 1e6 : Infinity;
+      }
+      const d = this.game.manhattanDist(unit.tile(), clickRef);
+      return d <= WARSHIP_SELECTION_RADIUS ? d : Infinity;
+    };
     return this.game
       .units(...SELECTABLE_TYPES)
-      .filter(
-        (unit) =>
-          unit.isActive() &&
-          unit.owner() === myPlayer &&
-          this.game.manhattanDist(unit.tile(), clickRef) <=
-            WARSHIP_SELECTION_RADIUS,
-      )
-      .sort(
-        (a, b) =>
-          this.game.manhattanDist(a.tile(), clickRef) -
-          this.game.manhattanDist(b.tile(), clickRef),
-      );
+      .filter((unit) => unit.isActive() && unit.owner() === myPlayer)
+      .map((unit) => ({ unit, k: key(unit) }))
+      .filter((e) => e.k !== Infinity)
+      .sort((a, b) => a.k - b.k)
+      .map((e) => e.unit);
   }
 
   /**
@@ -185,23 +231,42 @@ export class WarshipSelectionController implements Controller {
       if (!this.game.isValidCoord(cell.x, cell.y)) return;
       clickRef = this.game.ref(cell.x, cell.y);
     }
-    // Ships sail only to water; a rod from god can be told to drop anywhere.
+    // Ships sail only to water.
     const water = this.game.isWater(clickRef);
-    const isRod = (u: UnitView) => u.type() === UnitType.RodFromGod;
-    if (
-      !water &&
-      !(this.selectedUnit !== null && isRod(this.selectedUnit)) &&
-      !this.multiSelectedWarships.some(isRod)
-    ) {
+    const screen = { x: event.x, y: event.y };
+    if (this.selectedUnit !== null && isSatellite(this.selectedUnit)) {
+      // A satellite takes no orders: the next click lets it go, or picks
+      // another craft in the sky.
+      this.eventBus.emit(new UnitSelectionEvent(this.selectedUnit, false));
+      const other = this.findWarshipsNearCell(clickRef, screen).find(
+        (u) => isOrbital(u) && u !== this.selectedUnit,
+      );
+      if (other !== undefined) {
+        this.eventBus.emit(new UnitSelectionEvent(other, true));
+      }
+      event.claimed = true;
       return;
     }
-
+    if (!water) {
+      // Over land, with nothing to send, only a craft in the sky can be picked.
+      if (
+        this.selectedUnit === null &&
+        this.multiSelectedWarships.length === 0
+      ) {
+        const craft = this.findWarshipsNearCell(clickRef, screen).find(
+          isOrbital,
+        );
+        if (craft !== undefined) {
+          event.claimed = true;
+          this.eventBus.emit(new UnitSelectionEvent(craft, true));
+        }
+      }
+      return;
+    }
     if (this.multiSelectedWarships.length > 0) {
       const myPlayer = this.game.myPlayer();
       const activeIds = this.multiSelectedWarships
-        .filter(
-          (u) => u.isActive() && u.owner() === myPlayer && (water || isRod(u)),
-        )
+        .filter((u) => u.isActive() && u.owner() === myPlayer)
         .map((u) => u.id());
 
       if (activeIds.length > 0) {
@@ -219,7 +284,7 @@ export class WarshipSelectionController implements Controller {
       return;
     }
 
-    nearbyWarships ??= this.findWarshipsNearCell(clickRef);
+    nearbyWarships ??= this.findWarshipsNearCell(clickRef, screen);
     if (nearbyWarships.length > 0) {
       this.eventBus.emit(new UnitSelectionEvent(nearbyWarships[0], true));
     }
@@ -251,7 +316,10 @@ export class WarshipSelectionController implements Controller {
       this.onMouseUp(new MouseUpEvent(event.x, event.y), clickRef);
       return;
     }
-    const nearbyWarships = this.findWarshipsNearCell(clickRef);
+    const nearbyWarships = this.findWarshipsNearCell(clickRef, {
+      x: event.x,
+      y: event.y,
+    });
     if (nearbyWarships.length > 0) {
       this.onMouseUp(
         new MouseUpEvent(event.x, event.y),
@@ -278,9 +346,9 @@ export class WarshipSelectionController implements Controller {
 
     const selected = this.game.units(...SELECTABLE_TYPES).filter((unit) => {
       if (!unit.isActive() || unit.owner() !== myPlayer) return false;
-      const screen = this.transformHandler.worldToScreenCoordinates(
-        new Cell(this.game.x(unit.tile()), this.game.y(unit.tile())),
-      );
+      // A box gathers units to send somewhere; satellites can't be sent.
+      if (isSatellite(unit)) return false;
+      const screen = this.screenPos(unit);
       return (
         screen.x >= x1 && screen.x <= x2 && screen.y >= y1 && screen.y <= y2
       );

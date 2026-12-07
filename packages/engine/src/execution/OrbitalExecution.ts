@@ -1,8 +1,10 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
+  directionTile,
   greatCircleTiles,
   nearestOrbitIndex,
+  tileDirection,
 } from "@openfront/engine-lib/game/Orbit";
 import {
   zInt,
@@ -34,16 +36,24 @@ const SKYBORNE = new Set<UnitType>([
 ]);
 
 /**
- * A satellite or a rod from god. It lifts off from the player's ready launch
- * complex nearest the heading point and climbs for orbitalLaunchTicks, while
- * enemy SAMs can shoot it down. Then it circles the great circle through the
- * complex and the heading point for good, out of every SAM's reach.
+ * A satellite, or a rod from god dropped from one.
  *
- * A satellite's cone reveals hidden units under it (the shared detection
- * rule reads it like a radar). A rod waits for a drop order: its target tile
- * (set by a move order) must lie within rodDropTolerance of its band. When it
- * passes over that point it falls for rodFallTicks and strikes: a smaller
- * blast than a nuke's, with no fallout and no water left behind.
+ * A satellite lifts off from the player's ready launch complex nearest the
+ * heading point and climbs for orbitalLaunchTicks, while enemy SAMs can
+ * shoot it down. It climbs on an arc: from a standstill on the pad it picks
+ * up speed along its orbit, reaching orbitalSpeed as it reaches orbit. Then
+ * it circles the great circle through the complex and the heading point for
+ * good, out of every SAM's reach. Its cone reveals hidden units under it
+ * (the shared detection rule reads it like a radar). It carries one rod,
+ * loaded again rodReloadTicks after it drops it.
+ *
+ * A rod is fired at a target tile (the heading) like a nuke. The satellite
+ * that will pass over it soonest (Player.rodSatellite) lets it go: the rod
+ * rides the satellite's band, and about rodDeorbitLead tiles before the
+ * point of the band nearest the target it deorbits: it eases off its orbit
+ * on a curve that starts along it and ends on the target, coming down all
+ * the way, and strikes there: a smaller blast than a nuke's, with no fallout
+ * and no water left behind. Nothing can shoot it down.
  */
 export class OrbitalExecution implements Execution {
   private active = true;
@@ -52,10 +62,16 @@ export class OrbitalExecution implements Execution {
   private orbit: TileRef[] = [];
   private index = 0;
   private climbLeft = 0;
-  /** Ticks until a falling rod strikes, or -1 while it isn't falling. */
+  /** Ticks until a deorbiting rod strikes, or -1 while it isn't coming down. */
   private fallLeft = -1;
   private impactTile: TileRef = 0;
   private launchTile: TileRef = 0;
+  /** Climbing: distance flown along the orbit, in 1/orbitalLaunchTicks tiles, not yet a whole step. */
+  private climbAcc = 0;
+  /** Deorbiting: its ticks in all, and the curve's start and bend tiles. */
+  private deorbitTicks = 0;
+  private deorbitFrom: TileRef = 0;
+  private deorbitVia: TileRef = 0;
 
   constructor(
     private owner: Player,
@@ -70,6 +86,7 @@ export class OrbitalExecution implements Execution {
   private launch(): boolean {
     const mg = this.mg;
     if (!mg.isValidRef(this.heading)) return false;
+    if (this.type === UnitType.RodFromGod) return this.drop();
     const spawn = this.owner.canBuild(this.type, this.heading);
     if (spawn === false) return false;
     const complex = this.owner
@@ -82,10 +99,45 @@ export class OrbitalExecution implements Execution {
     this.launchTile = spawn;
     this.orbit = orbit;
     this.unit = this.owner.buildUnit(this.type, spawn, {});
+    // Sent to clients, which rebuild the same ring to draw its path.
+    this.unit.setOrbit(spawn, this.heading);
     this.unit.setUnderConstruction(true);
     this.unit.setTargetable(true);
     this.climbLeft = mg.config().orbitalLaunchTicks();
     return true;
+  }
+
+  /** A rod: let go from the satellite that passes over the target soonest. */
+  private drop(): boolean {
+    const target = this.heading;
+    const spawn = this.owner.canBuild(UnitType.RodFromGod, target);
+    if (spawn === false) return false;
+    const sat = this.owner.rodSatellite(target);
+    const orbit = sat?.orbit();
+    if (sat === null || orbit === undefined) return false;
+    const { ring, at } = this.owner.orbitRing(sat);
+    if (at < 0) return false;
+    sat.launch();
+    this.launchTile = orbit.from;
+    this.orbit = [...ring];
+    this.index = at;
+    this.unit = this.owner.buildUnit(UnitType.RodFromGod, sat.tile(), {});
+    this.unit.setOrbit(orbit.from, orbit.toward);
+    this.unit.setTargetTile(target);
+    this.unit.setTargetable(false);
+    return true;
+  }
+
+  /** A satellite loads another rod once rodReloadTicks have passed. */
+  private reloadRod(): void {
+    const sat = this.unit!;
+    const front = sat.missileTimerQueue()[0];
+    if (
+      front !== undefined &&
+      this.mg.ticks() - front >= this.mg.config().rodReloadTicks()
+    ) {
+      sat.reloadMissile();
+    }
   }
 
   tick(ticks: number): void {
@@ -101,7 +153,18 @@ export class OrbitalExecution implements Execution {
       this.active = false;
       return;
     }
+    const config = this.mg.config();
+    const speed = config.orbitalSpeed();
+    const n = this.orbit.length;
     if (this.climbLeft > 0) {
+      // Speeding up evenly from 0 to orbital speed: the k-th tick of L flies
+      // speed * k / L tiles, counted in whole 1/L tiles.
+      const launchTicks = config.orbitalLaunchTicks();
+      this.climbAcc += speed * (launchTicks - this.climbLeft + 1);
+      const steps = Math.floor(this.climbAcc / launchTicks);
+      this.climbAcc -= steps * launchTicks;
+      this.index = (this.index + steps) % n;
+      if (steps > 0) unit.move(this.orbit[this.index]);
       this.climbLeft--;
       if (this.climbLeft === 0) {
         unit.setUnderConstruction(false);
@@ -111,26 +174,71 @@ export class OrbitalExecution implements Execution {
       return;
     }
     if (this.fallLeft >= 0) {
-      if (this.fallLeft === 0) {
-        this.strike();
-        return;
-      }
-      this.fallLeft--;
+      this.deorbitStep();
       return;
     }
-    const speed = this.mg.config().orbitalSpeed();
-    const n = this.orbit.length;
+    if (this.type === UnitType.Satellite) this.reloadRod();
     const drop = this.type === UnitType.RodFromGod ? this.dropIndex() : -1;
     for (let i = 0; i < speed; i++) {
-      this.index = (this.index + 1) % n;
-      if (this.index === drop) {
-        this.impactTile = unit.targetTile()!;
-        unit.move(this.impactTile);
-        this.fallLeft = this.mg.config().rodFallTicks();
-        return;
+      if (drop >= 0) {
+        const ahead = (drop - this.index + n) % n;
+        if (
+          ahead <= config.rodDeorbitLead() &&
+          ahead >= config.rodDeorbitMinLead()
+        ) {
+          this.startDeorbit(ahead);
+          this.deorbitStep();
+          return;
+        }
       }
+      this.index = (this.index + 1) % n;
     }
     unit.move(this.orbit[this.index]);
+  }
+
+  /**
+   * Leaves the orbit `ahead` tiles before the point of the band nearest the
+   * target: the curve bends at the band halfway there, so it sets off along
+   * the orbit and comes down on the target at about orbital speed.
+   */
+  private startDeorbit(ahead: number): void {
+    const n = this.orbit.length;
+    const unit = this.unit!;
+    this.impactTile = unit.targetTile()!;
+    this.deorbitFrom = this.orbit[this.index];
+    this.deorbitVia = this.orbit[(this.index + Math.floor(ahead / 2)) % n];
+    this.deorbitTicks = Math.max(
+      1,
+      Math.ceil(ahead / this.mg.config().orbitalSpeed()),
+    );
+    this.fallLeft = this.deorbitTicks;
+    unit.setDescending(true);
+  }
+
+  /** One tick down the deorbit curve; the strike at its end. */
+  private deorbitStep(): void {
+    const unit = this.unit!;
+    this.fallLeft--;
+    if (this.fallLeft <= 0) {
+      unit.move(this.impactTile);
+      this.strike();
+      return;
+    }
+    // A quadratic Bezier on the globe's directions, put back on the cube.
+    const f = (this.deorbitTicks - this.fallLeft) / this.deorbitTicks;
+    const a = tileDirection(this.mg, this.deorbitFrom);
+    const b = tileDirection(this.mg, this.deorbitVia);
+    const c = tileDirection(this.mg, this.impactTile);
+    const wa = (1 - f) * (1 - f);
+    const wb = 2 * f * (1 - f);
+    const wc = f * f;
+    unit.move(
+      directionTile(this.mg, [
+        wa * a[0] + wb * b[0] + wc * c[0],
+        wa * a[1] + wb * b[1] + wc * c[1],
+        wa * a[2] + wb * b[2] + wc * c[2],
+      ]),
+    );
   }
 
   /** Where along the band a rod's drop order says to fall, or -1. */
@@ -221,6 +329,10 @@ export class OrbitalExecution implements Execution {
       climbLeft: this.climbLeft,
       fallLeft: this.fallLeft,
       impactTile: this.impactTile,
+      climbAcc: this.climbAcc,
+      deorbitTicks: this.deorbitTicks,
+      deorbitFrom: this.deorbitFrom,
+      deorbitVia: this.deorbitVia,
     });
   }
 
@@ -236,11 +348,20 @@ export class OrbitalExecution implements Execution {
     this.climbLeft = s.climbLeft;
     this.fallLeft = s.fallLeft;
     this.impactTile = s.impactTile;
-    // The band is a pure function of the launch and heading tiles.
+    this.climbAcc = s.climbAcc ?? 0;
+    this.deorbitTicks = s.deorbitTicks ?? 0;
+    this.deorbitFrom = s.deorbitFrom ?? 0;
+    this.deorbitVia = s.deorbitVia ?? 0;
+    // The band is a pure function of the unit's orbit tiles (for a rod,
+    // its satellite's).
+    const orbit = this.unit?.orbit();
     this.orbit =
       this.unit === null
         ? []
-        : greatCircleTiles(r.game, this.launchTile, this.heading);
+        : orbit === undefined
+          ? // From before units carried their orbit: a satellite's own.
+            greatCircleTiles(r.game, this.launchTile, this.heading)
+          : greatCircleTiles(r.game, orbit.from, orbit.toward);
   }
 }
 
@@ -257,6 +378,11 @@ const OrbitalStateSchema = z.object({
   climbLeft: zInt(),
   fallLeft: zInt(),
   impactTile: zTile(),
+  // Absent in snapshots from before the arched climb and the deorbit curve.
+  climbAcc: zInt().optional(),
+  deorbitTicks: zInt().optional(),
+  deorbitFrom: zTile().optional(),
+  deorbitVia: zTile().optional(),
 });
 type OrbitalState = z.infer<typeof OrbitalStateSchema>;
 
@@ -268,8 +394,9 @@ export const OrbitalExecutionSnapshot = execSnapshotType({
 });
 
 /**
- * A finished space launch complex. It holds one launch at a time: after a
- * launch it is busy until the craft reaches orbit.
+ * A finished space launch complex. Each of its levels is a pad: a pad that
+ * launched is busy until its craft reaches orbit, and the complex is busy
+ * once every pad is (like a missile silo's slots).
  */
 export class LaunchComplexExecution implements Execution {
   private active = true;
@@ -286,11 +413,11 @@ export class LaunchComplexExecution implements Execution {
       this.active = false;
       return;
     }
-    const front = this.complex.missileTimerQueue()[0];
-    if (
-      front !== undefined &&
-      this.mg.ticks() - front >= this.mg.config().orbitalLaunchTicks()
-    ) {
+    // Every pad whose craft has reached orbit is free again.
+    const launchTicks = this.mg.config().orbitalLaunchTicks();
+    for (;;) {
+      const front = this.complex.missileTimerQueue()[0];
+      if (front === undefined || this.mg.ticks() - front < launchTicks) break;
       this.complex.reloadMissile();
     }
   }

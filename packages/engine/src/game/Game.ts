@@ -328,6 +328,17 @@ export interface Unit extends UnitLike {
   revealUntil(tick: number): void;
   isRevealed(): boolean;
 
+  /** Rods from god: coming down out of orbit onto their target. */
+  setDescending(descending: boolean): void;
+  isDescending(): boolean;
+
+  /**
+   * Satellites and rods from god: the great circle they fly, from their
+   * launch tile heading toward `toward` (engine-lib Orbit.greatCircleTiles).
+   */
+  setOrbit(from: TileRef, toward: TileRef): void;
+  orbit(): { from: TileRef; toward: TileRef } | undefined;
+
   // Trade Ships
   setSafeFromPirates(): void; // Only for trade ships
   isSafeFromPirates(): boolean; // Only for trade ships
@@ -458,6 +469,14 @@ export interface Player extends PlayerLike {
     units?: readonly PlayerBuildableUnitType[],
     includeBuildPreview?: boolean,
   ): BuildableUnit[];
+  /**
+   * The satellite of this player's that would drop a rod from god on
+   * `target`: in orbit with its rod loaded, its band within reach of the
+   * target, and the soonest there. Null when none can.
+   */
+  rodSatellite(target: TileRef): Unit | null;
+  /** A unit's orbit as a ring of tiles (empty if it has none), and where on it the unit is. */
+  orbitRing(unit: Unit): { ring: readonly TileRef[]; at: number };
   // free skips the gold check and charge, for units the game hands out.
   canBuild(
     type: UnitType,

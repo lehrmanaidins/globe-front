@@ -152,6 +152,7 @@ const DERIVED_FIELDS = new Set<string>([
   "myUnitCountMemo",
   "myUnitsOwnedMemo",
   "nearbyMemo",
+  "orbitRings", // each unit's orbit as tiles, a pure function of its orbit
   // GameMapImpl scratch: neighbour and delta buffers
   "flatDelta",
   "scratch8",

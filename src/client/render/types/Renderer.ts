@@ -128,6 +128,14 @@ export interface UnitState {
   radarLinks: number;
   /** Hidden units (submarines) given away by firing, seen by everyone. */
   revealed: boolean;
+  /** Rods from god coming down out of orbit onto their target. */
+  descending: boolean;
+  /**
+   * Satellites and rods: their orbit is the great circle from orbitFrom
+   * (the launch complex) heading toward orbitToward; null for the rest.
+   */
+  orbitFrom: number | null;
+  orbitToward: number | null;
 }
 
 /** Minimal dead-unit data needed by the FX pass. */
@@ -261,6 +269,33 @@ export interface GhostPreviewData {
  */
 export type RangeWarning = "none" | "breaksAlliance" | "traitor";
 
+/**
+ * Orbit preview for a satellite or rod ghost (globe maps): the orbit it
+ * would fly, tile by tile, starting at the launch complex it would lift off
+ * from and heading toward the cursor.
+ */
+export interface OrbitPreviewData {
+  /** The orbit's tiles in order; ring[0] is the launch complex's tile. */
+  ring: readonly number[];
+  /** UT_SATELLITE or UT_ROD_FROM_GOD. */
+  unitType: string;
+  /** Hostile SAMs that could shoot it down while it climbs (atlas x, y; range in tiles). */
+  sams: readonly { x: number; y: number; r: number }[];
+  /**
+   * A rod from god's drop, for a rod ghost: the ring is its satellite's
+   * orbit, the satellite is at ring[at], flies `ahead` tiles to the drop
+   * point (engine-lib rodDropPlan) and the rod deorbits over the last
+   * `lead` of them (Config.rodDeorbitLead) onto `target`.
+   */
+  strike?: { at: number; ahead: number; target: number; lead: number };
+  /**
+   * For a rod ghost: the orbits of all my satellites with a rod loaded,
+   * whose bands together are everywhere a rod can be fired at now. The ring
+   * is empty when none of them reaches the cursor.
+   */
+  reach?: readonly (readonly number[])[];
+}
+
 /** Nuke trajectory preview data — Bezier control points + color thresholds. */
 export interface NukeTrajectoryData {
   /** Bezier control points (world-space tile coordinates). */
@@ -283,7 +318,17 @@ export interface NukeTrajectoryData {
    * is then drawn in 3D over its straight ground track (see GlobeFlights)
    * and the Bezier points are unused.
    */
-  globe?: { src: number; dst: number; type: string };
+  globe?: {
+    src: number;
+    dst: number;
+    type: string;
+    /**
+     * A path of its own instead of a missile's arc (a satellite's or rod's
+     * climb and orbit): world points, xyz each, NukeTrajectoryPass's sample
+     * count + 1 of them; t runs 0..1 by point.
+     */
+    points?: Float32Array;
+  };
 }
 
 /**

@@ -3,6 +3,7 @@ precision highp float;
 
 layout(location = 0) in vec2 aPos;        // unit quad [0,1]x[0,1]
 layout(location = 1) in vec3 aInstData;   // x, y, progress
+layout(location = 2) in float aInstAlt;   // tiles above the ground (a satellite's bar, up in orbit)
 
 uniform mat3 uCamera;
 uniform vec2 uBarSize;     // (width, height) in world tiles
@@ -27,7 +28,7 @@ void main() {
   vec2 barOrigin = center + offset;
   vec2 worldPos = barOrigin + aPos * uBarSize;
 
-  gl_Position = mapPlace(uCamera, center, worldPos - center);
+  gl_Position = mapPlaceAt(uCamera, center, worldPos - center, aInstAlt);
 
   vLocalPos = aPos * uBarSize;
 }

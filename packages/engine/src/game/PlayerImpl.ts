@@ -35,6 +35,11 @@ import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { ClientID } from "@openfront/engine-api/Schemas";
 import { andFN, manhattanDistFN } from "@openfront/engine-lib/game/GameMapImpl";
 import {
+  greatCircleTiles,
+  rodDropPlan,
+} from "@openfront/engine-lib/game/Orbit";
+import { forEachSeaReachTile } from "@openfront/engine-lib/game/SeaReach";
+import {
   isSpawnImmune,
   spawnImmunityBlocksAttack,
 } from "@openfront/engine-lib/game/SpawnImmunity";
@@ -134,6 +139,39 @@ Object.freeze(EMPTY_STRING_ARRAY);
 Object.freeze(EMPTY_ATTACK_UPDATES);
 Object.freeze(EMPTY_ALLIANCE_VIEWS);
 Object.freeze(EMPTY_EMOJIS);
+
+/** How far from the cursor a sea structure's site is searched for. */
+const SEA_STRUCTURE_SNAP_RADIUS = 8;
+
+const discOffsetCache = new Map<
+  number,
+  readonly (readonly [number, number])[]
+>();
+
+/**
+ * The offsets within `r` of a tile, nearest first (ties in a fixed order,
+ * so every client picks the same tile).
+ */
+function discOffsets(r: number): readonly (readonly [number, number])[] {
+  let offsets = discOffsetCache.get(r);
+  if (offsets === undefined) {
+    const list: [number, number][] = [];
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy <= r * r) list.push([dx, dy]);
+      }
+    }
+    list.sort(
+      (a, b) =>
+        a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]) ||
+        a[1] - b[1] ||
+        a[0] - b[0],
+    );
+    offsets = list;
+    discOffsetCache.set(r, offsets);
+  }
+  return offsets;
+}
 
 export class PlayerImpl implements Player {
   public _lastTileChange: number = 0;
@@ -1650,12 +1688,13 @@ export class PlayerImpl implements Player {
         return this.landBasedStructureSpawn(targetTile, validTiles);
       case UnitType.Hydrophone:
       case UnitType.OilRig:
-        return this.seaStructureSpawn(targetTile);
+        return this.seaStructureSpawn(targetTile, unitType);
       case UnitType.Submarine:
         return this.warshipSpawn(targetTile);
       case UnitType.Satellite:
-      case UnitType.RodFromGod:
         return this.orbitalSpawn(targetTile, unitType);
+      case UnitType.RodFromGod:
+        return this.rodSatellite(targetTile)?.tile() ?? false;
       case UnitType.TradePlane:
         return this.units(UnitType.Airport).find((u) => u.tile() === targetTile)
           ? targetTile
@@ -1755,43 +1794,141 @@ export class PlayerImpl implements Player {
   }
 
   /**
-   * A sea structure (hydrophone, oil rig) stands on the water tile itself,
-   * within reach of its owner's coast and clear of other structures.
+   * Where a sea structure (hydrophone, oil rig) asked for at `tile` goes:
+   * the nearest water tile within SEA_STRUCTURE_SNAP_RADIUS of it that is
+   * clear of other structures and within reach of its owner's coast. The
+   * build preview shows it there, so a click builds where the ghost sits.
+   * An oil rig's reach is measured from the owner's oil rigs too, so rigs
+   * chain further out to sea.
    */
-  seaStructureSpawn(tile: TileRef): TileRef | false {
-    const mg = this.mg;
-    if (!mg.isWater(tile) || mg.isImpassable(tile)) return false;
-    const minDist = mg.config().structureMinDist();
-    if (
-      mg.nearbyUnits(tile, minDist, Structures.types, undefined, true).length >
-      0
-    ) {
-      return false;
-    }
-    const r = mg.config().seaStructureMaxCoastDistance();
-    for (let dy = -r; dy <= r; dy++) {
-      for (let dx = -r; dx <= r; dx++) {
-        if (dx * dx + dy * dy > r * r) continue;
-        const t = mg.offset(tile, dx, dy);
-        if (t >= 0 && mg.owner(t) === this) return tile;
-      }
+  seaStructureSpawn(
+    tile: TileRef,
+    type: UnitType = UnitType.Hydrophone,
+  ): TileRef | false {
+    const inReach = this.seaReachAround(
+      tile,
+      SEA_STRUCTURE_SNAP_RADIUS,
+      type === UnitType.OilRig ? this.oilRigReachSources() : [],
+    );
+    for (const [dx, dy] of discOffsets(SEA_STRUCTURE_SNAP_RADIUS)) {
+      const t = this.mg.offset(tile, dx, dy);
+      if (t >= 0 && inReach.has(t) && this.isClearSeaSite(t)) return t;
     }
     return false;
+  }
+
+  /**
+   * The water within seaStructureMaxCoastDistance of this player's coast,
+   * over water (forEachSeaReachTile), for tiles up to `radius` from `tile`.
+   * Only coast that close can reach them, so only that is searched.
+   */
+  /** Oil rigs a new rig's reach is also measured from: this player's own. */
+  oilRigReachSources(): TileRef[] {
+    return this.units(UnitType.OilRig)
+      .filter((u) => u.isActive())
+      .map((u) => u.tile());
+  }
+
+  private seaReachAround(
+    tile: TileRef,
+    radius: number,
+    seaSources: readonly TileRef[] = [],
+  ): Set<TileRef> {
+    const mg = this.mg;
+    const reach = mg.config().seaStructureMaxCoastDistance();
+    const box = reach + radius;
+    const candidates: TileRef[] = [];
+    for (let dy = -box; dy <= box; dy++) {
+      for (let dx = -box; dx <= box; dx++) {
+        const t = mg.offset(tile, dx, dy);
+        if (t >= 0 && mg.ownerID(t) === this.smallID()) candidates.push(t);
+      }
+    }
+    // Only rigs that close can reach the tiles looked at (within `box`
+    // either way, so at most 2 * box in steps).
+    const near = seaSources.filter((s) => mg.manhattanDist(s, tile) <= 2 * box);
+    const inReach = new Set<TileRef>();
+    forEachSeaReachTile(
+      mg.map(),
+      this.smallID(),
+      candidates,
+      reach,
+      (t) => inReach.add(t),
+      near,
+    );
+    return inReach;
+  }
+
+  private isClearSeaSite(tile: TileRef): boolean {
+    const mg = this.mg;
+    if (!mg.isWater(tile) || mg.isImpassable(tile)) return false;
+    return !mg.anyUnitNearby(
+      tile,
+      mg.config().structureMinDist(),
+      Structures.types,
+      () => true,
+      undefined,
+      true,
+    );
   }
 
   /**
    * Satellites and rods lift off from the ready launch complex nearest the
    * point that sets their heading. Globe maps only: an orbit goes round it.
    */
-  orbitalSpawn(tile: TileRef, type: UnitType): TileRef | false {
+  rodSatellite(target: TileRef): Unit | null {
+    const mg = this.mg;
+    if (mg.cubeFaceSize() <= 0 || !mg.isValidRef(target)) return null;
+    if (mg.isSpawnImmunityActive() || mg.isImpassable(target)) return null;
+    const owner = mg.owner(target);
+    const gameOver =
+      mg.getWinner() !== null &&
+      mg.config().gameConfig().gameType !== GameType.Singleplayer;
+    if (owner.isPlayer() && this.isOnSameTeam(owner) && !gameOver) {
+      return null;
+    }
+    const config = mg.config();
+    let best: Unit | null = null;
+    let bestAhead = Infinity;
+    for (const sat of this.units(UnitType.Satellite)) {
+      if (!sat.isActive() || sat.isUnderConstruction() || sat.isInCooldown()) {
+        continue;
+      }
+      const { ring, at } = this.orbitRing(sat);
+      const plan = rodDropPlan(
+        mg,
+        ring,
+        at,
+        target,
+        config.rodDropTolerance(),
+        config.rodDeorbitMinLead(),
+      );
+      if (plan !== null && plan.ahead < bestAhead) {
+        bestAhead = plan.ahead;
+        best = sat;
+      }
+    }
+    return best;
+  }
+
+  /** Orbits never change, so each unit's ring is worked out once. */
+  private orbitRings: Map<number, TileRef[]> | undefined;
+
+  orbitRing(unit: Unit): { ring: readonly TileRef[]; at: number } {
+    this.orbitRings ??= new Map();
+    let ring = this.orbitRings.get(unit.id());
+    if (ring === undefined) {
+      const o = unit.orbit();
+      ring = o === undefined ? [] : greatCircleTiles(this.mg, o.from, o.toward);
+      this.orbitRings.set(unit.id(), ring);
+    }
+    return { ring, at: ring.indexOf(unit.tile()) };
+  }
+
+  orbitalSpawn(tile: TileRef, _type: UnitType): TileRef | false {
     const mg = this.mg;
     if (mg.cubeFaceSize() <= 0) return false;
-    if (
-      type === UnitType.Satellite &&
-      this.units(UnitType.Satellite).length >= mg.config().maxSatellites()
-    ) {
-      return false;
-    }
+    // Only a space launch complex launches anything into orbit.
     const complex = findClosestBy(
       this.units(UnitType.LaunchComplex),
       (c) => mg.euclideanDistSquared(c.tile(), tile),

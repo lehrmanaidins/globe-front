@@ -23,6 +23,7 @@ import type {
   NameEntry,
   NukeTelegraphData,
   NukeTrajectoryData,
+  OrbitPreviewData,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,
@@ -30,6 +31,7 @@ import type {
   TerrainRect,
   UnitState,
 } from "../types";
+import { UT_HYDROPHONE, UT_SAM_LAUNCHER } from "../types";
 import { Camera } from "./Camera";
 import { GLUnavailableError, initGL } from "./initGL";
 import { BarPass } from "./passes/BarPass";
@@ -49,7 +51,9 @@ import { MoveIndicatorPass } from "./passes/MoveIndicatorPass";
 import { NamePass } from "./passes/name-pass";
 import { NightCompositePass } from "./passes/NightCompositePass";
 import { NukeTelegraphPass } from "./passes/NukeTelegraphPass";
-import { NukeTrajectoryPass } from "./passes/NukeTrajectoryPass";
+import { NUM_SEGMENTS, NukeTrajectoryPass } from "./passes/NukeTrajectoryPass";
+import { samRadarFactor, samRange } from "./utils/NukeTrajectory";
+import { OrbitPass } from "./passes/OrbitPass";
 import { PointLightPass } from "./passes/PointLightPass";
 import { RailroadPass } from "./passes/RailroadPass";
 import { RangeCirclePass } from "./passes/RangeCirclePass";
@@ -78,6 +82,7 @@ import {
 import { CubeFolds } from "./utils/CubeFolds";
 import { renderDpr } from "./utils/Dpr";
 import { FlightTracker, GlobeTrack } from "./utils/GlobeFlights";
+import { OrbitTracker } from "./utils/GlobeOrbits";
 import { setGlobeUniforms } from "./utils/GlobeUniforms";
 import {
   createTexture2D,
@@ -100,6 +105,9 @@ const SAM_RADIUS_GHOST_TYPES = new Set([
   "City",
   "Atom Bomb",
   "Hydrogen Bomb",
+  // SAMs reach it while it climbs: the ranges its path is shown against.
+  // (A rod from god can't be shot down, so it shows none.)
+  "Satellite",
 ]);
 
 /** Subset for build-button hover — excludes City/Silo (SAM radii irrelevant). */
@@ -144,6 +152,9 @@ export class GPURenderer {
   private fxPass: FxPass;
   private rangeCirclePass: RangeCirclePass;
   private samRadiusPass: SAMRadiusPass;
+  /** Hydrophones' hearing (OrbitPass) shows while one is held or highlighted. */
+  private hydrophoneGhostVisible = false;
+  private hydrophoneHighlightVisible = false;
   private crosshairPass: CrosshairPass;
   private railroadPass: RailroadPass;
   private barPass: BarPass;
@@ -151,6 +162,11 @@ export class GPURenderer {
   private selectionBoxPass: SelectionBoxPass;
   private moveIndicatorPass: MoveIndicatorPass;
   private nukeTrajectoryPass: NukeTrajectoryPass;
+  /** A satellite or rod ghost's flight path, drawn as a nuke's (globe maps). */
+  private orbitPathPass: NukeTrajectoryPass | null = null;
+  /** The same for a selected satellite or rod, while it stays selected. */
+  private selectedPathPass: NukeTrajectoryPass | null = null;
+  private selectedPathKey: string | null = null;
   private nukeTelegraphPass: NukeTelegraphPass;
   private heatManager: HeatManager;
   private affiliationPalette: AffiliationPalette;
@@ -222,6 +238,10 @@ export class GPURenderer {
   // SAM radius visibility tracking (show if either source is true)
   private samGhostVisible = false;
   private samHighlightVisible = false;
+  /** A selected satellite's or rod's trajectory is shown (with SAM ranges). */
+  private samSelectedVisible = false;
+  /** The local player's allies and teammates. */
+  private friendlyIDs: ReadonlySet<number> = new Set();
 
   // Warship selection — supports any number of selections.
   private selectedUnitIds: number[] = [];
@@ -233,6 +253,9 @@ export class GPURenderer {
   /** Globe maps: missiles in flight, and their contrails. */
   private flights: FlightTracker | null = null;
   private contrailPass: ContrailPass | null = null;
+  /** Globe maps: satellites and rods, their view cones and target bands. */
+  private orbits: OrbitTracker | null = null;
+  private orbitPass: OrbitPass | null = null;
   private readonly peScratch = {} as RenderSettings["passEnabled"];
 
   constructor(
@@ -262,6 +285,8 @@ export class GPURenderer {
     const res = initGL(canvas, {
       alpha: false,
       antialias: false,
+      // OrbitPass draws overlapping satellite views once per pixel with it.
+      stencil: true,
       powerPreference: "high-performance",
     });
     if (res.gl === null) {
@@ -632,8 +657,25 @@ export class GPURenderer {
       this.flights = new FlightTracker(track);
       this.unitPass.setFlights(this.flights);
       this.nukeTrajectoryPass.setGlobe(track);
+      this.orbitPathPass = new NukeTrajectoryPass(gl, this.settings);
+      this.orbitPathPass.setGlobe(track);
+      this.selectedPathPass = new NukeTrajectoryPass(gl, this.settings);
+      this.selectedPathPass.setGlobe(track);
       this.contrailPass = new ContrailPass(gl, this.flights);
       this.trailPass.setHideNukeTrails(true);
+      this.orbits = new OrbitTracker(track, {
+        launchTicks: config.orbitalLaunchTicks(),
+        altitude:
+          this.settings.orbit.altitudeRadii * this.globe.proj.tilesPerRadian,
+        speed: config.orbitalSpeed(),
+      });
+      this.unitPass.setOrbits(this.orbits);
+      this.barPass.setOrbits(this.orbits);
+      this.orbitPass = new OrbitPass(gl, this.orbits, this.settings, {
+        satelliteView: config.satelliteConeRange(),
+        rodReach: config.rodDropTolerance(),
+        hearing: config.hydrophoneRange(),
+      });
     }
 
     // --- Scene capture target (for night composite) ---
@@ -1051,6 +1093,8 @@ export class GPURenderer {
     this.lastUnits = units;
     this.frameTick++;
     this.flights?.update(units, flightOrigins);
+    this.orbits?.update(units, gameTick);
+    this.refreshSelectedPath();
     this.unitPass.setFrameTick(this.frameTick);
     this.unitPass.updateUnits(units, gameTick);
     this.samRadiusPass.setTick(gameTick);
@@ -1079,6 +1123,7 @@ export class GPURenderer {
       }
       this.samRadiusPass.setAllies(friendly);
       this.unitPass.setAllies(friendly);
+      this.friendlyIDs = friendly;
     }
   }
 
@@ -1097,6 +1142,8 @@ export class GPURenderer {
     this.structurePass.updateStructures(units);
     this.structureLevelPass.updateStructures(units);
     this.samRadiusPass.updateStructures(units);
+    this.pushHearing();
+    this.refreshSelectedPath();
     this.unitPass.setStructures(units);
     const posts: { x: number; y: number; ownerID: number }[] = [];
     const w = this.mapW;
@@ -1182,6 +1229,11 @@ export class GPURenderer {
     this.fxPass.updateAttackRings(rings);
   }
 
+  /** Tint the sea tiles a held sea structure may go on (null: none). */
+  setPlacementMask(mask: Uint8Array | null): void {
+    this.territoryPass.setPlacementMask(mask);
+  }
+
   updateGhostPreview(data: GhostPreviewData | null): void {
     this.structurePass.updateGhostPreview(data);
     this.railroadPass.updateGhostPreview(data);
@@ -1212,12 +1264,53 @@ export class GPURenderer {
     this.samGhostVisible =
       data !== null && SAM_RADIUS_GHOST_TYPES.has(data.ghostType);
     this.samRadiusPass.setVisible(
-      this.samGhostVisible || this.samHighlightVisible,
+      this.samGhostVisible ||
+        this.samHighlightVisible ||
+        this.samSelectedVisible,
     );
+    this.hydrophoneGhostVisible =
+      data !== null && data.ghostType === UT_HYDROPHONE;
+    this.pushHearing();
+  }
+
+  /** Every hydrophone's hearing to OrbitPass while it's to be shown. */
+  private pushHearing(): void {
+    if (this.orbitPass === null) return;
+    if (!this.hydrophoneGhostVisible && !this.hydrophoneHighlightVisible) {
+      this.orbitPass.setHearing([]);
+      return;
+    }
+    const sites: { pos: number; ownerID: number }[] = [];
+    for (const u of this.lastStructures.values()) {
+      if (u.unitType === UT_HYDROPHONE && u.isActive) {
+        sites.push({ pos: u.pos, ownerID: u.ownerID });
+      }
+    }
+    this.orbitPass.setHearing(sites);
   }
 
   updateNukeTrajectory(data: NukeTrajectoryData | null): void {
     this.nukeTrajectoryPass.update(data);
+  }
+
+  updateOrbitPreview(data: OrbitPreviewData | null): void {
+    // The ground it would cover (OrbitPass), and its flight path drawn as a
+    // nuke's trajectory: its climb, where SAMs can shoot it down, then orbit.
+    this.orbitPass?.setPreview(data);
+    this.orbitPathPass?.update(
+      data === null || this.orbits === null
+        ? null
+        : data.strike !== undefined
+          ? this.orbits.strikeTrajectory(data.ring, data.strike, NUM_SEGMENTS)
+          : data.reach !== undefined
+            ? null // a rod ghost no satellite can fire at the cursor
+            : this.orbits.previewTrajectory(
+              data.ring,
+              data.unitType,
+              data.sams,
+              NUM_SEGMENTS,
+            ),
+    );
   }
 
   updateNukeTelegraphs(data: NukeTelegraphData[]): void {
@@ -1255,8 +1348,13 @@ export class GPURenderer {
       unitTypes !== null &&
       unitTypes.some((t) => SAM_RADIUS_HIGHLIGHT_TYPES.has(t));
     this.samRadiusPass.setVisible(
-      this.samGhostVisible || this.samHighlightVisible,
+      this.samGhostVisible ||
+        this.samHighlightVisible ||
+        this.samSelectedVisible,
     );
+    this.hydrophoneHighlightVisible =
+      unitTypes !== null && unitTypes.includes(UT_HYDROPHONE);
+    this.pushHearing();
   }
 
   setLocalPlayerID(id: number): void {
@@ -1266,6 +1364,7 @@ export class GPURenderer {
     this.structurePass.setLocalPlayer(id);
     this.affiliationPalette.setLocalPlayer(id);
     this.unitPass.setLocalPlayer(id);
+    this.orbitPass?.setLocalPlayer(id);
     this.railroadPass.setLocalPlayer(id);
   }
 
@@ -1312,8 +1411,70 @@ export class GPURenderer {
     if (this.selectedUnitIds.length === 0) {
       this.selectionBoxPass.hide();
     }
+    this.refreshSelectedPath();
     // Position + color are rebuilt each frame in updateSelectionBox() from
     // lastUnits — dead units get dropped automatically.
+  }
+
+  /**
+   * A selected satellite shows its flight path as it did while being
+   * placed (OrbitTracker.previewTrajectory: its climb from its complex,
+   * where hostile SAMs reach it, then its orbit) with the SAM ranges, until
+   * it's let go. Rebuilt only when it, its orbit or the SAMs change.
+   */
+  private refreshSelectedPath(): void {
+    const pass = this.selectedPathPass;
+    const orbits = this.orbits;
+    if (pass === null || orbits === null) return;
+    let craft = null;
+    for (const id of this.selectedUnitIds) {
+      const o = orbits.orbits.get(id);
+      if (o !== undefined && o.ring !== null && !o.descending) {
+        craft = o;
+        break;
+      }
+    }
+    if (craft === null || craft.ring === null) {
+      if (this.selectedPathKey !== null) {
+        this.selectedPathKey = null;
+        pass.update(null);
+        this.setSamSelectedVisible(false);
+      }
+      return;
+    }
+    // SAMs that would shoot it down while it climbs: any not its owner's
+    // or friendly to them (it's the local player's: only theirs are picked).
+    const sams: { x: number; y: number; r: number }[] = [];
+    const w = this.mapW;
+    for (const u of this.lastStructures.values()) {
+      if (u.unitType !== UT_SAM_LAUNCHER || !u.isActive) continue;
+      if (u.ownerID === craft.ownerID || this.friendlyIDs.has(u.ownerID)) {
+        continue;
+      }
+      sams.push({
+        x: u.pos % w,
+        y: Math.floor(u.pos / w),
+        r: samRange(u.level) * samRadarFactor(u.radarLinks),
+      });
+    }
+    const key = `${craft.id}:${craft.ring[0]}:${craft.ring.length}:${sams
+      .map((m) => `${m.x},${m.y},${m.r}`)
+      .join(";")}`;
+    if (key === this.selectedPathKey) return;
+    this.selectedPathKey = key;
+    pass.update(
+      orbits.previewTrajectory(craft.ring, craft.type, sams, NUM_SEGMENTS),
+    );
+    this.setSamSelectedVisible(true);
+  }
+
+  private setSamSelectedVisible(visible: boolean): void {
+    this.samSelectedVisible = visible;
+    this.samRadiusPass.setVisible(
+      this.samGhostVisible ||
+        this.samHighlightVisible ||
+        this.samSelectedVisible,
+    );
   }
 
   private updateSelectionBox(): void {
@@ -1328,6 +1489,9 @@ export class GPURenderer {
       const unit = this.lastUnits.get(id);
       if (!unit || !unit.isActive) continue; // dead — drop
       this.selectedUnitIds[writeIdx++] = id;
+      // Up in orbit: OrbitPass marks it with its band; a box on the ground
+      // under it would sit far from where it's drawn.
+      if (this.orbits?.has(id)) continue;
 
       const centerX = unit.pos % this.mapW;
       const centerY = Math.floor(unit.pos / this.mapW);
@@ -1624,12 +1788,14 @@ export class GPURenderer {
     if (billboard) this.samRadiusPass.draw(cam);
     if (billboard) this.rangeCirclePass.draw(cam);
     if (billboard) this.nukeTrajectoryPass.draw(cam);
+    if (billboard) this.orbitPathPass?.draw(cam);
+    if (billboard) this.selectedPathPass?.draw(cam);
     if (billboard) this.crosshairPass.draw(cam);
     if (pe.structure) this.structurePass.draw(cam, zoom);
     if (pe.structure) this.structureLevelPass.draw(cam, zoom);
     // Small-player glow draws after structures so buildings can't hide it.
     if (surface) this.smallPlayerGlowPass.draw(cam);
-    if (pe.bar) this.barPass.draw(cam);
+    if (pe.bar) this.barPass.draw(cam, this.unitPass.tickAlpha());
     if (surface) this.updateSelectionBox();
     if (surface) this.selectionBoxPass.draw(cam, this.frameTick);
     if (surface) this.moveIndicatorPass.draw(cam, zoom);
@@ -1645,6 +1811,9 @@ export class GPURenderer {
     }
     if (billboard && this.contrailPass) {
       this.contrailPass.draw(this.unitPass.tickAlpha());
+    }
+    if (billboard && this.orbitPass) {
+      this.orbitPass.draw(this.unitPass.tickAlpha(), this.selectedUnitIds);
     }
     if (pe.unit) this.unitPass.drawMissiles(cam);
 
@@ -1804,7 +1973,10 @@ export class GPURenderer {
     this.selectionBoxPass.dispose();
     this.moveIndicatorPass.dispose();
     this.nukeTrajectoryPass.dispose();
+    this.orbitPathPass?.dispose();
+    this.selectedPathPass?.dispose();
     this.contrailPass?.dispose();
+    this.orbitPass?.dispose();
     this.nukeTelegraphPass.dispose();
     this.barPass.dispose();
     disposeGPUResources(this.gl, this.res);

@@ -29,6 +29,9 @@ uniform float uSaturation;         // 1 = full color, 0 = grayscale
 uniform float uTerritoryAlpha;     // absolute fill opacity; 1 = fully opaque
 uniform sampler2D uAffiliation;    // RGBA8 — alt-view relation colors (row 0)
 uniform float uAltFillAlpha;       // alt-view translucent fill opacity
+uniform sampler2D uPlacementMask;  // R8 — 1.0 = a held sea structure may go here
+uniform int uPlacementMaskOn;      // 1 while a placement mask is shown
+uniform vec4 uPlacementMaskColor;  // tint (rgb, alpha) for those tiles
 
 in vec2 vWorldPos;
 out vec4 fragColor;
@@ -41,6 +44,16 @@ void main() {
   uint raw = texelFetch(uTileTex, tc, 0).r;
   uint owner = raw & uint(OWNER_MASK);
   bool fallout = (raw & (1u << FALLOUT_BIT)) != 0u;
+
+  // Where a held oil rig or hydrophone may be placed: water tiles only, so
+  // this never hides territory. A faint diagonal hatch keeps it readable
+  // over any sea color.
+  if (uPlacementMaskOn != 0 && texelFetch(uPlacementMask, tc, 0).r > 0.5) {
+    float hatch = mod(float(tc.x + tc.y), 4.0) < 1.0 ? 1.35 : 1.0;
+    fragColor = vec4(uPlacementMaskColor.rgb,
+                     clamp(uPlacementMaskColor.a * hatch, 0.0, 1.0));
+    return;
+  }
 
   if (owner == 0u && !fallout) discard;
 

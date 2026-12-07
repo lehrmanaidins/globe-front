@@ -84,6 +84,12 @@ const OVERTIME_DEFAULTS = {
   dropPercentPerMinute: 2,
 };
 
+/** See Config.removedUnits. */
+const REMOVED_UNITS: readonly UnitType[] = [
+  UnitType.HydrogenBomb,
+  UnitType.MIRV,
+];
+
 export class Config {
   private unitInfoCache = new Map<UnitType, UnitInfo>();
   constructor(
@@ -176,8 +182,21 @@ export class Config {
     return 30;
   }
 
+  /**
+   * Units taken out of Globe Front: never built, whatever the lobby says.
+   * The hydrogen bomb and the MIRV are gone; the atom bomb is the one nuke
+   * (shown as "Nuke"). They stay in the engine's types so old games and
+   * replays still decode.
+   */
+  removedUnits(): readonly UnitType[] {
+    return REMOVED_UNITS;
+  }
+
   isUnitDisabled(unitType: UnitType): boolean {
-    return this._gameConfig.disabledUnits?.includes(unitType) ?? false;
+    return (
+      this.removedUnits().includes(unitType) ||
+      (this._gameConfig.disabledUnits?.includes(unitType) ?? false)
+    );
   }
   instantBuild(): boolean {
     return this._gameConfig.instantBuild;
@@ -218,7 +237,10 @@ export class Config {
         info = { damage: 250 };
         break;
       case UnitType.Port:
+        // Health per level: warship shells can sink a port, and a bigger one
+        // takes more of them (UnitImpl.maxHealth).
         info = {
+          maxHealth: 1000,
           constructionDuration: this.instantBuild() ? 0 : 5 * 10,
           upgradable: true,
         };
@@ -266,7 +288,12 @@ export class Config {
         info = { maxHealth: 600 };
         break;
       case UnitType.LaunchComplex:
-        info = { constructionDuration: this.instantBuild() ? 0 : 20 * 10 };
+        // Stacks like a missile silo: each level is one more pad, so it can
+        // launch again while earlier launches are still climbing.
+        info = {
+          constructionDuration: this.instantBuild() ? 0 : 20 * 10,
+          upgradable: true,
+        };
         break;
       case UnitType.Airport:
         info = {
@@ -447,7 +474,7 @@ export class Config {
       case UnitType.MIRVWarhead:
         return { inner: 12, outer: 18 };
       case UnitType.AtomBomb:
-        return { inner: 12, outer: 30 };
+        return { inner: 12, outer: 40 };
       case UnitType.HydrogenBomb:
         return { inner: 80, outer: 100 };
     }
@@ -501,7 +528,7 @@ export class Config {
 
   /** How far a hydrophone hears hidden sea units (submarines). */
   hydrophoneRange(): number {
-    return 100;
+    return 50;
   }
 
   /** Ground radius of a satellite's view: it sees hidden units under it. */
@@ -509,29 +536,38 @@ export class Config {
     return 70;
   }
 
-  /** Satellites a player may have up at once. */
-  maxSatellites(): number {
-    return 3;
-  }
-
-  /** Ticks a satellite or rod climbs from its complex; SAMs reach it then. */
+  /** Ticks a satellite climbs from its complex; SAMs reach it then. */
   orbitalLaunchTicks(): number {
-    return 60;
+    return 256;
   }
 
   /** Tiles an orbiting satellite or rod covers each tick. */
   orbitalSpeed(): number {
-    return 2;
+    return 3;
   }
 
-  /** How far from a rod's band a drop point may be and still be reached. */
+  /** Ticks a satellite takes to load another rod after dropping one. */
+  rodReloadTicks(): number {
+    return 300;
+  }
+
+  /** How far from a satellite's band a rod's target may be and still be hit. */
   rodDropTolerance(): number {
-    return 40;
+    return 50;
   }
 
-  /** Ticks a rod takes to fall from orbit onto its target. */
-  rodFallTicks(): number {
-    return 20;
+  /**
+   * How many tiles along its orbit short of its target a rod starts to
+   * deorbit: it eases off the orbit and down, onto the target, over about
+   * that distance at orbital speed.
+   */
+  rodDeorbitLead(): number {
+    return 512;
+  }
+
+  /** The least run a rod deorbits over; an order closer than that waits a lap. */
+  rodDeorbitMinLead(): number {
+    return 128;
   }
 
   /** A rod's blast: units within outer go, land within inner is cleared. */
@@ -549,11 +585,6 @@ export class Config {
     return 30;
   }
 
-  /** Gold an oil rig earns its owner every 10 ticks. */
-  oilRigGold(): bigint {
-    return 5_000n;
-  }
-
   /** How close an enemy warship must be to an oil rig to take it over. */
   oilRigCaptureRange(): number {
     return 6;
@@ -566,7 +597,7 @@ export class Config {
 
   /** How far from its owner's coast a sea structure may stand. */
   seaStructureMaxCoastDistance(): number {
-    return 20;
+    return 40;
   }
 
   /** Tiles a plane covers each tick. */

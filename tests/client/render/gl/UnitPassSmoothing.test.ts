@@ -52,6 +52,7 @@ function makeSmoothingHarness(
     gl,
     smoothSegs: segs,
     arcSegs: [],
+    orbitSegs: [],
     missileCount: instanceCount,
     missileBuf: { float32: f32, buffer: {} },
     lastUnitsUpdateMs: lastUpdateMs,

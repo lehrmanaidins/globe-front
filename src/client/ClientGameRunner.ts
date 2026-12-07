@@ -1521,7 +1521,11 @@ export class ClientGameRunner {
   }
 
   private inputEvent(event: MouseUpEvent) {
-    if (!this.isActive || this.renderer.uiState.ghostStructure !== null) {
+    if (
+      !this.isActive ||
+      this.renderer.uiState.ghostStructure !== null ||
+      event.claimed
+    ) {
       return;
     }
     const cell = this.renderer.transformHandler.screenToWorldCoordinates(
@@ -1554,6 +1558,8 @@ export class ClientGameRunner {
     this.myPlayer
       .actions(tile, [UnitType.TransportShip])
       .then((actions) => {
+        // A unit order took the click meanwhile (handlers run in turn).
+        if (event.claimed) return;
         if (actions.canAttack) {
           this.eventBus.emit(
             new SendAttackIntentEvent(

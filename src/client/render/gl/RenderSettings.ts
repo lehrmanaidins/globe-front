@@ -153,6 +153,11 @@ export interface RenderSettings {
     highlightFillBrighten: number;
     highlightThicken: number;
     defensePostRange: number;
+    /** Tint over the sea where a held oil rig or hydrophone may be placed. */
+    placementMaskR: number;
+    placementMaskG: number;
+    placementMaskB: number;
+    placementMaskAlpha: number;
     embargoTintRatio: number;
     friendlyTintRatio: number;
     embargoTintR: number;
@@ -376,6 +381,22 @@ export interface RenderSettings {
     traitorColorG: number;
     traitorColorB: number;
     flashHz: number; // traitor flash frequency
+  };
+  orbit: {
+    altitudeRadii: number; // orbit height, in globe radii
+    ownR: number; // the local player's satellite cones
+    ownG: number;
+    ownB: number;
+    otherR: number; // everyone else's
+    otherG: number;
+    otherB: number;
+    coneAlpha: number; // a cone's sides (0–1)
+    footprintAlpha: number; // the ground a satellite sees (0–1)
+    hearingAlpha: number; // the sea a hydrophone hears (0–1)
+    bandR: number; // a selected rod's target band and path
+    bandG: number;
+    bandB: number;
+    bandAlpha: number; // the band on the ground (0–1)
   };
   samRadius: {
     strokeWidth: number; // ring half-width in world units

@@ -1,4 +1,5 @@
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import { greatCircleTiles } from "@openfront/engine-lib/game/Orbit";
 import { EventBus } from "@openfront/shared/EventBus";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -510,6 +511,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
     let currentY = initialWorldY;
 
     const mockSilos: any[] = [];
+    const mockSubs: any[] = [];
     const mockSams: any[] = [];
     const mockPlayers: any[] = [];
     let playerGold = 100n;
@@ -519,10 +521,10 @@ describe("BuildPreviewController idle diffing optimization", () => {
       smallID: () => 1,
       isAlive: () => true,
       readyMissileCount: () => 5,
-      units: (type: UnitType) => {
-        if (type === UnitType.MissileSilo) return mockSilos;
-        return [];
-      },
+      units: (...types: UnitType[]) => [
+        ...(types.includes(UnitType.MissileSilo) ? mockSilos : []),
+        ...(types.includes(UnitType.Submarine) ? mockSubs : []),
+      ],
       allies: () => [],
       isOnSameTeam: () => false,
     };
@@ -534,6 +536,9 @@ describe("BuildPreviewController idle diffing optimization", () => {
       x: (t: number) => t % 20,
       y: (t: number) => Math.floor(t / 20),
       height: () => 20,
+      manhattanDist: (a: number, b: number) =>
+        Math.abs((a % 20) - (b % 20)) +
+        Math.abs(Math.floor(a / 20) - Math.floor(b / 20)),
       isImpassable: (_tile: number) => false,
       myPlayer: () => mockMyPlayer,
       players: () => mockPlayers,
@@ -550,6 +555,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
         defensePostRange: () => 10,
+        hydrophoneRange: () => 7,
       }),
     };
 
@@ -607,6 +613,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       updateGhostPreview,
       updateNukeTrajectory,
       mockSilos,
+      mockSubs,
       mockSams,
       mockMyPlayer,
       setPlayerGold: (g: bigint) => {
@@ -639,6 +646,14 @@ describe("BuildPreviewController idle diffing optimization", () => {
     expect(data3.canAfford).toBe(false);
   });
 
+  test("a held hydrophone shows its detection range around the spot it goes", () => {
+    const { controller } = createTestFixture();
+    (controller as any).ghostUnit.buildableUnit.type = UnitType.Hydrophone;
+    const data = (controller as any).buildGhostPreviewData(100, "none");
+    expect(data.rangeRadius).toBe(7);
+    expect([data.radiusTileX, data.radiusTileY]).toEqual([0, 5]);
+  });
+
   test("hovering over water does not set ghost preview to null", () => {
     const { controller } = createTestFixture();
     // In OpenFront, water is a valid tile where isImpassable is false
@@ -647,6 +662,36 @@ describe("BuildPreviewController idle diffing optimization", () => {
     expect(data).not.toBeNull();
     expect(data.tileX).toBe(0);
     expect(data.tileY).toBe(5);
+  });
+
+  test("an atom bomb's arc starts at the nearest launcher, submarines included", () => {
+    const { controller, mockSilos, mockSubs } = createTestFixture();
+    const ready = (tile: number, extra = {}) => ({
+      isActive: () => true,
+      isInCooldown: () => false,
+      isUnderConstruction: () => false,
+      tile: () => tile,
+      ...extra,
+    });
+    // Target tile 100 is (0, 5). The silo is 19 + 5 away, the sub 3 + 3.
+    mockSilos.push(ready(19));
+    mockSubs.push(ready(43)); // (3, 2)
+    (controller as any).updateNukeTrajectoryPreview(100);
+    let traj = (controller as any).nukeTrajectoryStatic;
+    expect([traj.srcX, traj.srcY]).toEqual([3, 2]);
+
+    // Its missile spent: the silo then.
+    mockSubs[0] = ready(43, { isInCooldown: () => true });
+    (controller as any).updateNukeTrajectoryPreview(100);
+    traj = (controller as any).nukeTrajectoryStatic;
+    expect([traj.srcX, traj.srcY]).toEqual([19, 0]);
+
+    // A hydrogen bomb only flies from a silo.
+    mockSubs[0] = ready(43);
+    (controller as any).ghostUnit.buildableUnit.type = UnitType.HydrogenBomb;
+    (controller as any).updateNukeTrajectoryPreview(100);
+    traj = (controller as any).nukeTrajectoryStatic;
+    expect([traj.srcX, traj.srcY]).toEqual([19, 0]);
   });
 
   test("updateNukeTrajectoryPreview performs O(N) search and preserves reference when inputs match", () => {
@@ -1031,6 +1076,9 @@ describe("BuildPreviewController 0-allocation mutable render buffer", () => {
       x: (t: number) => t % 20,
       y: (t: number) => Math.floor(t / 20),
       height: () => 20,
+      manhattanDist: (a: number, b: number) =>
+        Math.abs((a % 20) - (b % 20)) +
+        Math.abs(Math.floor(a / 20) - Math.floor(b / 20)),
       isImpassable: (_tile: number) => false,
       myPlayer: () => mockMyPlayer,
       players: () => [],
@@ -1041,6 +1089,7 @@ describe("BuildPreviewController 0-allocation mutable render buffer", () => {
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
         defensePostRange: () => 10,
+        hydrophoneRange: () => 7,
       }),
     };
 
@@ -1312,6 +1361,7 @@ describe("BuildPreviewController Single-Flight Coalescing Guard with Tile-Change
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
         defensePostRange: () => 10,
+        hydrophoneRange: () => 7,
       }),
     };
 
@@ -2735,5 +2785,160 @@ describe("BuildPreviewController touch preview", () => {
     expect((controller as any).ghostUnit.buildableUnit).toEqual(
       expect.objectContaining({ canBuild: true, canUpgrade: false }),
     );
+  });
+});
+
+describe("BuildPreviewController orbit preview (satellites and rods)", () => {
+  const N = 40;
+  const W = 4 * N;
+  function fixture(type: UnitType, complexes: any[], satellites: any[] = []) {
+    const me = {
+      smallID: () => 1,
+      units: (t: UnitType) =>
+        t === UnitType.LaunchComplex
+          ? complexes
+          : t === UnitType.Satellite
+            ? satellites
+            : [],
+      allies: () => [],
+      isOnSameTeam: () => false,
+    };
+    const game = {
+      cubeFaceSize: () => N,
+      x: (t: number) => t % W,
+      y: (t: number) => Math.floor(t / W),
+      myPlayer: () => me,
+      players: () => [],
+      units: () => [],
+      euclideanDistSquared: (a: number, b: number) =>
+        (a % W - (b % W)) ** 2 + (Math.floor(a / W) - Math.floor(b / W)) ** 2,
+      config: () => ({
+        rodDropTolerance: () => 10,
+        rodDeorbitMinLead: () => 5,
+        rodDeorbitLead: () => 30,
+      }),
+    };
+    const updateOrbitPreview = vi.fn();
+    const view = {
+      updateGhostPreview: () => {},
+      updateNukeTrajectory: () => {},
+      updateOrbitPreview,
+    };
+    const controller = new BuildPreviewController(
+      game as any,
+      new EventBus(),
+      { ghostStructure: type } as any,
+      {} as any,
+      view as any,
+      {} as any,
+    );
+    (controller as any).ghostUnit = { buildableUnit: { type } };
+    return { controller: controller as any, updateOrbitPreview };
+  }
+  const complex = (tile: number, ready = true) => ({
+    isActive: () => true,
+    isUnderConstruction: () => false,
+    isInCooldown: () => !ready,
+    tile: () => tile,
+  });
+  // Face tiles on the cube atlas's middle row (y in [N, 2N)).
+  const at = (x: number, y: number) => y * W + x;
+
+  test("runs from the nearest launch complex with a pad free toward the cursor", () => {
+    const near = at(N + 5, N + 20);
+    const far = at(3 * N + 5, N + 20);
+    const nearButBusy = at(N + 30, N + 20);
+    const target = at(N + 35, N + 22);
+    const { controller, updateOrbitPreview } = fixture(UnitType.Satellite, [
+      complex(far),
+      complex(near),
+      complex(nearButBusy, false),
+    ]);
+    controller.updateOrbitPreview(target);
+    expect(updateOrbitPreview).toHaveBeenCalledTimes(1);
+    const data = updateOrbitPreview.mock.calls[0][0];
+    expect(data.unitType).toBe(UnitType.Satellite);
+    expect(data.ring[0]).toBe(near);
+    expect(data.ring).toContain(target);
+
+    // The same spot again: nothing new to push.
+    controller.updateOrbitPreview(target);
+    expect(updateOrbitPreview).toHaveBeenCalledTimes(1);
+  });
+
+  test("is cleared when no complex can launch, and isn't shown for nukes", () => {
+    const busy = complex(at(N + 5, N + 20));
+    const target = at(N + 35, N + 22);
+    const { controller, updateOrbitPreview } = fixture(UnitType.Satellite, [
+      busy,
+    ]);
+    (busy as any).isInCooldown = () => false;
+    controller.updateOrbitPreview(target);
+    expect(updateOrbitPreview).toHaveBeenLastCalledWith(
+      expect.objectContaining({ unitType: UnitType.Satellite }),
+    );
+    (busy as any).isInCooldown = () => true;
+    controller.updateOrbitPreview(target + 1);
+    expect(updateOrbitPreview).toHaveBeenLastCalledWith(null);
+
+    const nuke = fixture(UnitType.AtomBomb, [complex(at(N + 5, N + 20))]);
+    nuke.controller.updateOrbitPreview(target);
+    expect(nuke.updateOrbitPreview).not.toHaveBeenCalled();
+  });
+
+  test("a rod drops from the satellite that passes over the cursor soonest", () => {
+    const from = at(N + 5, N + 20);
+    const toward = at(N + 30, N + 20);
+    const ring = greatCircleTiles({ cubeFaceSize: () => N }, from, toward);
+    const sat = (id: number, i: number, ready = true) => ({
+      id: () => id,
+      isActive: () => true,
+      isUnderConstruction: () => false,
+      isInCooldown: () => !ready,
+      tile: () => ring[i],
+      state: { orbitFrom: from, orbitToward: toward },
+    });
+    // Two tiles off the band, about 60 tiles along it.
+    const target = ring[60] - 2 * W;
+    const { controller, updateOrbitPreview } = fixture(
+      UnitType.RodFromGod,
+      [],
+      [sat(1, 0), sat(2, 40), sat(3, 50, false)],
+    );
+    controller.updateOrbitPreview(target);
+    const data = updateOrbitPreview.mock.calls[0][0];
+    expect(data.unitType).toBe(UnitType.RodFromGod);
+    // Not the unloaded one, nearer still: the one 20 tiles short.
+    expect(data.strike).toEqual({ at: 40, ahead: 20, target, lead: 30 });
+    expect(data.sams).toEqual([]);
+    // Everywhere it can be fired at: both loaded satellites' bands.
+    expect(data.reach).toHaveLength(2);
+
+    // Far off every band: no path, but the bands still show where it can go.
+    controller.updateOrbitPreview(at(N + 20, N + 2));
+    const off = updateOrbitPreview.mock.lastCall![0];
+    expect(off.strike).toBeUndefined();
+    expect(off.ring).toEqual([]);
+    expect(off.reach).toHaveLength(2);
+  });
+
+  test("a rod ghost highlights nothing with no satellite loaded", () => {
+    const from = at(N + 5, N + 20);
+    const toward = at(N + 30, N + 20);
+    const reloading = {
+      id: () => 1,
+      isActive: () => true,
+      isUnderConstruction: () => false,
+      isInCooldown: () => true,
+      tile: () => from,
+      state: { orbitFrom: from, orbitToward: toward },
+    };
+    const { controller, updateOrbitPreview } = fixture(
+      UnitType.RodFromGod,
+      [],
+      [reloading],
+    );
+    controller.updateOrbitPreview(at(N + 20, N + 20));
+    expect(updateOrbitPreview).not.toHaveBeenCalled();
   });
 });

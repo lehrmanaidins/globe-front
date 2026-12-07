@@ -90,12 +90,21 @@ export class GlobeTrack {
   ): number {
     const [dx, dy] = this.delta(src, end);
     const len = flightGroundLength(dx, dy);
-    const p = this.scratch;
     const pts = new Float32Array((samples + 1) * 3);
     for (let i = 0; i <= samples; i++) {
       const u = u0 + ((u1 - u0) * i) / samples;
       this.point(src, end, u, flightAltitude(type, u, len), pts, i * 3);
     }
+    return this.stripThrough(pts, out, offset);
+  }
+
+  /**
+   * As strip, through world points of any path (xyz each, at least two):
+   * t runs 0..1 by point, evenly, and the distance along it in tiles.
+   */
+  stripThrough(pts: Float32Array, out: Float32Array, offset: number): number {
+    const samples = pts.length / 3 - 1;
+    const p = this.scratch;
     let dist = 0;
     let o = offset;
     for (let i = 0; i <= samples; i++) {
@@ -324,7 +333,7 @@ export class FlightTracker {
 }
 
 /** Great-circle interpolation between unit vectors a and b, into out. */
-function slerpInto(
+export function slerpInto(
   a: readonly number[],
   b: readonly number[],
   u: number,

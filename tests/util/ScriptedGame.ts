@@ -342,6 +342,13 @@ function buildStructureIntent(
     // Two humans' airports trade: trade planes.
     unit = UnitType.Airport;
   } else if (
+    p.units(UnitType.Factory).length === 0 &&
+    canAfford(game, p, UnitType.Factory) &&
+    rand.chance(2)
+  ) {
+    // Factories link cities and ports by rail: trains.
+    unit = UnitType.Factory;
+  } else if (
     p.units(UnitType.SAMLauncher).length === 0 &&
     canAfford(game, p, UnitType.SAMLauncher) &&
     rand.chance(2)
@@ -390,9 +397,13 @@ function buildSeaStructureIntent(
   p: Player,
   rand: PseudoRandom,
 ): Intent | null {
-  // An oil rig once the player can afford one, a cheap hydrophone before.
+  // One of each, so the humans keep gold for ports and factories: an oil
+  // rig once the player can afford one, a cheap hydrophone before.
+  const hasRig = p.units(UnitType.OilRig).length > 0;
+  const hasHydrophone = p.units(UnitType.Hydrophone).length > 0;
+  if (hasRig && hasHydrophone) return null;
   const unit =
-    p.units(UnitType.OilRig).length === 0 && canAfford(game, p, UnitType.OilRig)
+    hasHydrophone || (!hasRig && canAfford(game, p, UnitType.OilRig))
       ? UnitType.OilRig
       : UnitType.Hydrophone;
   if (!canAfford(game, p, unit)) return null;

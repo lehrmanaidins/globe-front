@@ -1,4 +1,12 @@
-import { atan2, exp, log, pow, pow2 } from "@openfront/engine-lib/DetMath";
+import {
+  atan,
+  atan2,
+  exp,
+  log,
+  pow,
+  pow2,
+  tan,
+} from "@openfront/engine-lib/DetMath";
 import { describe, expect, it } from "vitest";
 
 function relErr(a: number, b: number): number {
@@ -69,6 +77,16 @@ describe("DetMath", () => {
     expect(atan2(0, -1)).toBe(Math.PI);
     expect(atan2(1, 0)).toBe(Math.PI / 2);
     expect(atan2(-1, 0)).toBe(-Math.PI / 2);
+  });
+
+  it("tan matches Math.tan to 1e-12, and atan undoes it", () => {
+    for (let x = -1.5; x <= 1.5; x += 0.0137) {
+      expect(relErr(tan(x), Math.tan(x))).toBeLessThan(1e-12);
+      expect(Math.abs(atan(tan(x)) - x)).toBeLessThan(1e-7);
+    }
+    // Reduced by pi first.
+    expect(relErr(tan(3.5), Math.tan(3.5))).toBeLessThan(1e-12);
+    expect(tan(0)).toBe(0);
   });
 
   it("produces exactly these bits (guards against accidental changes)", () => {

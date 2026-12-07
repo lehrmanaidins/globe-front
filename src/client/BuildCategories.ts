@@ -51,12 +51,14 @@ export const BUILD_CATEGORIES: readonly BuildCategory[] = [
   {
     id: "offensive_weapons",
     icon: "explosion",
-    units: [UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRV],
+    // The nuke (the atom bomb; hydrogen bombs and MIRVs are gone), and the
+    // rod from god, dropped from a satellite.
+    units: [UnitType.AtomBomb, UnitType.RodFromGod],
   },
   {
     id: "space",
     icon: "satellite",
-    units: [UnitType.LaunchComplex, UnitType.Satellite, UnitType.RodFromGod],
+    units: [UnitType.LaunchComplex, UnitType.Satellite],
   },
   {
     id: "air",

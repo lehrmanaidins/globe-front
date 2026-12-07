@@ -149,7 +149,65 @@ export class WarshipExecution implements Execution {
       return;
     }
 
+    // Priority 4: Shell an enemy port in range
+    if (targetType === UnitType.Port) {
+      this.shootTarget();
+      this.patrol();
+      return;
+    }
+
+    // Priority 5: Sail up to an enemy oil rig and hold there to capture it
+    // (OilRigExecution hands it over); warships never shell rigs.
+    if (this.closeInOnOilRig()) return;
+
     this.patrol();
+  }
+
+  /**
+   * The nearest enemy oil rig in targeting range and within patrol range of
+   * the patrol tile: sail until within capture range, then hold there.
+   * False when there is none.
+   */
+  private closeInOnOilRig(): boolean {
+    const mg = this.mg;
+    const config = mg.config();
+    const owner = this.warship.owner();
+    const patrolTile = this.warship.warshipState().patrolTile;
+    if (patrolTile === undefined) return false;
+    const patrolRange2 = config.warshipPatrolRange() ** 2;
+    let rig: Unit | undefined;
+    let best = Infinity;
+    for (const { unit, distSquared } of mg.nearbyUnits(
+      this.warship.tile(),
+      config.warshipTargettingRange(),
+      UnitType.OilRig,
+    )) {
+      const rigOwner = unit.owner();
+      if (
+        !unit.isActive() ||
+        unit.isUnderConstruction() ||
+        rigOwner === owner ||
+        rigOwner.isFriendly(owner) ||
+        !owner.canAttackPlayer(rigOwner, true) ||
+        mg.euclideanDistSquared(patrolTile, unit.tile()) > patrolRange2
+      ) {
+        continue;
+      }
+      if (
+        distSquared < best ||
+        (distSquared === best && rig !== undefined && unit.id() < rig.id())
+      ) {
+        best = distSquared;
+        rig = unit;
+      }
+    }
+    if (rig === undefined) return false;
+    // Hold a little inside capture range, so drifting doesn't reset it.
+    const hold = Math.max(1, config.oilRigCaptureRange() - 2);
+    if (best <= hold * hold) return true;
+    const result = this.pathfinder.next(this.warship.tile(), rig.tile(), hold);
+    if (result.status === PathStatus.NEXT) this.warship.move(result.node);
+    return true;
   }
 
   private healWarship(): void {
@@ -263,6 +321,7 @@ export class WarshipExecution implements Execution {
         UnitType.Warship,
         UnitType.Submarine,
         UnitType.TradeShip,
+        UnitType.Port,
       ],
       true,
     );
@@ -354,7 +413,9 @@ export class WarshipExecution implements Execution {
           ? 0
           : type === UnitType.Warship || type === UnitType.Submarine
             ? 1
-            : 2;
+            : type === UnitType.TradeShip
+              ? 2
+              : 3; // a port: it isn't going anywhere, a passing ship is
 
       if (
         bestUnit === undefined ||

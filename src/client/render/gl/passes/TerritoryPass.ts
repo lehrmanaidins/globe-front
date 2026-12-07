@@ -43,6 +43,11 @@ export class TerritoryPass {
   private uSaturation: WebGLUniformLocation;
   private uTerritoryAlpha: WebGLUniformLocation;
   private uAltFillAlpha: WebGLUniformLocation;
+  private uPlacementMaskOn: WebGLUniformLocation;
+  private uPlacementMaskColor: WebGLUniformLocation;
+  /** R8 tile mask of where a held sea structure may go; null when none. */
+  private placementMaskTex: WebGLTexture | null = null;
+  private placementMaskOn = false;
   private highlightOwner = 0;
   private isTeamMode = false;
 
@@ -183,6 +188,14 @@ export class TerritoryPass {
       "uTerritoryAlpha",
     )!;
     this.uAltFillAlpha = gl.getUniformLocation(this.program, "uAltFillAlpha")!;
+    this.uPlacementMaskOn = gl.getUniformLocation(
+      this.program,
+      "uPlacementMaskOn",
+    )!;
+    this.uPlacementMaskColor = gl.getUniformLocation(
+      this.program,
+      "uPlacementMaskColor",
+    )!;
 
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uTileTex"), 0);
@@ -195,6 +208,7 @@ export class TerritoryPass {
     gl.uniform1i(gl.getUniformLocation(this.program, "uDefenseCoverageTex"), 7);
     gl.uniform1i(gl.getUniformLocation(this.program, "uBorderTex"), 8);
     gl.uniform1i(gl.getUniformLocation(this.program, "uAffiliation"), 9);
+    gl.uniform1i(gl.getUniformLocation(this.program, "uPlacementMask"), 10);
 
     this.vao = createMapQuad(gl, mapW, mapH);
 
@@ -403,6 +417,42 @@ export class TerritoryPass {
   }
 
   /** Defense-coverage texture (R8) — darkens the fill on defended tiles. */
+  /**
+   * Show (one byte per tile, nonzero = placeable) or hide (null) the tint
+   * over the sea where a held oil rig or hydrophone may be placed.
+   */
+  setPlacementMask(mask: Uint8Array | null): void {
+    const gl = this.gl;
+    if (mask === null) {
+      this.placementMaskOn = false;
+      return;
+    }
+    if (this.placementMaskTex === null) {
+      this.placementMaskTex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, this.placementMaskTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    } else {
+      gl.bindTexture(gl.TEXTURE_2D, this.placementMaskTex);
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.R8,
+      this.mapW,
+      this.mapH,
+      0,
+      gl.RED,
+      gl.UNSIGNED_BYTE,
+      mask,
+    );
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    this.placementMaskOn = true;
+  }
+
   setDefenseCoverageTex(tex: WebGLTexture): void {
     this.defenseCoverageTex = tex;
   }
@@ -448,6 +498,14 @@ export class TerritoryPass {
     gl.uniform1f(this.uSaturation, mo.territorySaturation);
     gl.uniform1f(this.uTerritoryAlpha, mo.territoryAlpha);
     gl.uniform1f(this.uAltFillAlpha, this.settings.altView.fillAlpha);
+    gl.uniform1i(this.uPlacementMaskOn, this.placementMaskOn ? 1 : 0);
+    gl.uniform4f(
+      this.uPlacementMaskColor,
+      mo.placementMaskR,
+      mo.placementMaskG,
+      mo.placementMaskB,
+      mo.placementMaskAlpha,
+    );
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tileTex);
@@ -475,6 +533,10 @@ export class TerritoryPass {
       gl.activeTexture(gl.TEXTURE9);
       gl.bindTexture(gl.TEXTURE_2D, this.affiliationTex);
     }
+    if (this.placementMaskTex !== null) {
+      gl.activeTexture(gl.TEXTURE10);
+      gl.bindTexture(gl.TEXTURE_2D, this.placementMaskTex);
+    }
 
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -484,6 +546,7 @@ export class TerritoryPass {
     const gl = this.gl;
     gl.deleteProgram(this.program);
     gl.deleteVertexArray(this.vao);
+    if (this.placementMaskTex !== null) gl.deleteTexture(this.placementMaskTex);
     this.scatter.dispose();
     // tileTex, paletteTex, patternMetaTex, patternDataTex owned by GPUResources / renderer
   }

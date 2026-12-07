@@ -130,3 +130,45 @@ export function atan2(y: number, x: number): number {
   if (x < 0) a = PI - a;
   return y < 0 ? -a : a;
 }
+
+/**
+ * tan x for |x| <= pi/4, from the sine and cosine series to x^17 / x^18:
+ * the first term left out is under 1e-17 there.
+ */
+function tanSmall(x: number): number {
+  const x2 = x * x;
+  let s = 1 / 355687428096000; // 1/17!
+  s = 1 / 1307674368000 - x2 * s; // 1/15!
+  s = 1 / 6227020800 - x2 * s; // 1/13!
+  s = 1 / 39916800 - x2 * s; // 1/11!
+  s = 1 / 362880 - x2 * s; // 1/9!
+  s = 1 / 5040 - x2 * s; // 1/7!
+  s = 1 / 120 - x2 * s; // 1/5!
+  s = 1 / 6 - x2 * s; // 1/3!
+  s = x * (1 - x2 * s);
+  let c = 1 / 6402373705728000; // 1/18!
+  c = 1 / 20922789888000 - x2 * c; // 1/16!
+  c = 1 / 87178291200 - x2 * c; // 1/14!
+  c = 1 / 479001600 - x2 * c; // 1/12!
+  c = 1 / 3628800 - x2 * c; // 1/10!
+  c = 1 / 40320 - x2 * c; // 1/8!
+  c = 1 / 720 - x2 * c; // 1/6!
+  c = 1 / 24 - x2 * c; // 1/4!
+  c = 1 / 2 - x2 * c; // 1/2!
+  c = 1 - x2 * c;
+  return s / c;
+}
+
+/** tan x, like Math.tan; accurate for the modest angles game code uses. */
+export function tan(x: number): number {
+  // Into [-pi/2, pi/2], then [-pi/4, pi/4] by tan x = 1 / tan(pi/2 - x).
+  const r = x - PI * Math.round(x / PI);
+  if (r > PI_4) return 1 / tanSmall(PI_2 - r);
+  if (r < -PI_4) return 1 / tanSmall(-PI_2 - r);
+  return tanSmall(r);
+}
+
+/** atan x, like Math.atan. */
+export function atan(x: number): number {
+  return atan2(x, 1);
+}

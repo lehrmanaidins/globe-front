@@ -425,7 +425,7 @@ export class EngineConfig extends Config {
       case UnitType.Satellite:
         return this.costWrapper(() => 2_000_000, UnitType.Satellite);
       case UnitType.RodFromGod:
-        return this.costWrapper(() => 1_500_000, UnitType.RodFromGod);
+        return this.costWrapper(() => 500_000, UnitType.RodFromGod);
       case UnitType.Airport:
         return this.costWrapper(
           (numUnits: number) => Math.min(2_000_000, pow2(numUnits) * 500_000),

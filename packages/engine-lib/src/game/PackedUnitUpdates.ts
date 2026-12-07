@@ -4,7 +4,7 @@ import {
   UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
 
-export const UNIT_UPDATE_STRIDE = 22;
+export const UNIT_UPDATE_STRIDE = 24;
 
 export const OFFSET_ID = 0;
 export const OFFSET_POS = 1;
@@ -28,6 +28,8 @@ export const OFFSET_PACKED_A = 18;
 export const OFFSET_PACKED_B = 19;
 export const OFFSET_LEVEL = 20;
 export const OFFSET_RADAR_LINKS = 21;
+export const OFFSET_ORBIT_FROM = 22;
+export const OFFSET_ORBIT_TOWARD = 23;
 
 // unitType mapping
 export const PACKED_UNIT_TYPES: readonly UnitType[] = [
@@ -108,17 +110,24 @@ export const intToTrainType = (val: number): TrainType | undefined => {
 };
 
 // Packed A: ownerID (12 bits), lastOwnerID (12 bits), unitType (5 bits),
-// revealed (1 bit)
+// revealed (1 bit), descending (1 bit)
 export const packA = (
   ownerID: number,
   lastOwnerID: number | undefined,
   unitType: UnitType,
   revealed = false,
+  descending = false,
 ): number => {
   const oID = ownerID & 0xfff;
   const lID = lastOwnerID !== undefined ? lastOwnerID & 0xfff : 0xfff;
   const uType = unitTypeToInt(unitType) & 0x1f;
-  return oID | (lID << 12) | (uType << 24) | (revealed ? 1 << 29 : 0);
+  return (
+    oID |
+    (lID << 12) |
+    (uType << 24) |
+    (revealed ? 1 << 29 : 0) |
+    (descending ? 1 << 30 : 0)
+  );
 };
 
 export const unpackAOwnerID = (packed: number): number => packed & 0xfff;
@@ -130,6 +139,8 @@ export const unpackAUnitType = (packed: number): UnitType =>
   intToUnitType((packed >> 24) & 0x1f);
 export const unpackARevealed = (packed: number): boolean =>
   ((packed >> 29) & 1) === 1;
+export const unpackADescending = (packed: number): boolean =>
+  ((packed >> 30) & 1) === 1;
 
 // Packed B: level (8 bits), warshipState (2 bits), flags (many bits)
 export const packB = (update: UnitUpdate): number => {
@@ -276,8 +287,19 @@ export class PackedUnitUpdateDecoder {
   get revealed(): boolean {
     return unpackARevealed(this.buffer[this.offset + OFFSET_PACKED_A]);
   }
+  get descending(): boolean {
+    return unpackADescending(this.buffer[this.offset + OFFSET_PACKED_A]);
+  }
   get radarLinks(): number {
     return this.buffer[this.offset + OFFSET_RADAR_LINKS];
+  }
+  get orbitFrom(): number | undefined {
+    const v = this.buffer[this.offset + OFFSET_ORBIT_FROM];
+    return Number.isNaN(v) ? undefined : v;
+  }
+  get orbitToward(): number | undefined {
+    const v = this.buffer[this.offset + OFFSET_ORBIT_TOWARD];
+    return Number.isNaN(v) ? undefined : v;
   }
   get isActive(): boolean {
     return unpackBIsActive(this.buffer[this.offset + OFFSET_PACKED_B]);
@@ -437,6 +459,9 @@ export class PackedUnitUpdateDecoder {
       samUpgrade,
       radarLinks: this.radarLinks > 0 ? this.radarLinks : undefined,
       revealed: this.revealed ? true : undefined,
+      descending: this.descending ? true : undefined,
+      orbitFrom: this.orbitFrom,
+      orbitToward: this.orbitToward,
       missileTimerQueue: [],
     };
   }
@@ -516,10 +541,13 @@ export function packUnitUpdates(units: UnitUpdate[]): {
       update.lastOwnerID,
       update.unitType,
       update.revealed ?? false,
+      update.descending ?? false,
     );
     packedUnitUpdates[offset + OFFSET_PACKED_B] = packB(update);
     packedUnitUpdates[offset + OFFSET_LEVEL] = update.level;
     packedUnitUpdates[offset + OFFSET_RADAR_LINKS] = update.radarLinks ?? 0;
+    packedUnitUpdates[offset + OFFSET_ORBIT_FROM] = update.orbitFrom ?? NaN;
+    packedUnitUpdates[offset + OFFSET_ORBIT_TOWARD] = update.orbitToward ?? NaN;
 
     if (update.missileTimerQueue && update.missileTimerQueue.length > 0) {
       packedMissileTimers[timerOffset++] = update.id;

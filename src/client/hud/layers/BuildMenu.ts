@@ -30,9 +30,7 @@ const warshipIcon = assetUrl("images/BattleshipIconWhite.svg");
 const cityIcon = assetUrl("images/CityIconWhite.svg");
 const factoryIcon = assetUrl("images/FactoryIconWhite.svg");
 const goldCoinIcon = assetUrl("images/GoldCoinIcon.svg");
-const mirvIcon = assetUrl("images/MIRVIcon.svg");
 const missileSiloIcon = assetUrl("images/MissileSiloIconWhite.svg");
-const hydrogenBombIcon = assetUrl("images/MushroomCloudIconWhite.svg");
 const atomBombIcon = assetUrl("images/NukeIconWhite.svg");
 const portIcon = assetUrl("images/PortIcon.svg");
 const samlauncherIcon = assetUrl("images/SamLauncherIconWhite.svg");
@@ -66,17 +64,10 @@ const buildTable: BuildItemDisplay[][] = [
       countable: false,
     },
     {
-      unitType: UnitType.MIRV,
-      icon: mirvIcon,
-      description: "build_menu.desc.mirv",
-      key: "unit_type.mirv",
-      countable: false,
-    },
-    {
-      unitType: UnitType.HydrogenBomb,
-      icon: hydrogenBombIcon,
-      description: "build_menu.desc.hydrogen_bomb",
-      key: "unit_type.hydrogen_bomb",
+      unitType: UnitType.RodFromGod,
+      icon: rodIcon,
+      description: "build_menu.desc.rod_from_god",
+      key: "unit_type.rod_from_god",
       countable: false,
     },
     {
@@ -169,13 +160,6 @@ const buildTable: BuildItemDisplay[][] = [
       description: "build_menu.desc.satellite",
       key: "unit_type.satellite",
       countable: true,
-    },
-    {
-      unitType: UnitType.RodFromGod,
-      icon: rodIcon,
-      description: "build_menu.desc.rod_from_god",
-      key: "unit_type.rod_from_god",
-      countable: false,
     },
     {
       unitType: UnitType.Airport,

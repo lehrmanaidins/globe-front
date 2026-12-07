@@ -33,6 +33,8 @@ export class TradeShipExecution implements Execution {
   private tilesTraveled = 0;
   private motionPlanId = 1;
   private motionPlanDst: TileRef | null = null;
+  /** The oil rig this ship loaded at, once it has; it is then sailing back to a port. */
+  private oilRig: Unit | null = null;
 
   constructor(
     private origOwner: Player,
@@ -89,54 +91,50 @@ export class TradeShipExecution implements Execution {
       );
     }
 
-    // If a player captures another player's port while trading we should delete
-    // the ship.
-    if (dstPortOwner.id() === this.srcPort.owner().id()) {
-      this.tradeShip.delete(false);
-      this.active = false;
-      return;
-    }
-
-    if (
-      !this.wasCaptured &&
-      (!this._dstPort.isActive() || !tradeShipOwner.canTrade(dstPortOwner))
-    ) {
-      this.tradeShip.delete(false);
-      this.active = false;
-      return;
-    }
-
     const curTile = this.tradeShip.tile();
+
+    if (this.oilRig !== null && !this.wasCaptured) {
+      // Loaded with oil and sailing home: any port of the ship's owner will do.
+      if (!this.isOwnPort(this._dstPort, tradeShipOwner, curTile)) {
+        if (!this.retarget(this.nearestOwnPort(tradeShipOwner, curTile))) {
+          return;
+        }
+      }
+    } else {
+      // If a player captures another player's port while trading we should
+      // delete the ship. An oil rig is the exception: a player's ports ship its
+      // own rigs' oil too.
+      if (!this.toOilRig() && dstPortOwner.id() === this.srcPort.owner().id()) {
+        this.tradeShip.delete(false);
+        this.active = false;
+        return;
+      }
+
+      if (
+        !this.wasCaptured &&
+        (!this._dstPort.isActive() ||
+          !(
+            tradeShipOwner.canTrade(dstPortOwner) ||
+            (this.toOilRig() && dstPortOwner === tradeShipOwner)
+          ))
+      ) {
+        this.tradeShip.delete(false);
+        this.active = false;
+        return;
+      }
+    }
 
     if (
       this.wasCaptured &&
       (tradeShipOwner !== dstPortOwner || !this._dstPort.isActive())
     ) {
-      const myComponent = this.mg.getWaterComponent(curTile);
-      const nearestPort = findClosestBy(
-        tradeShipOwner.units(UnitType.Port),
-        (port) => this.mg.manhattanDist(port.tile(), curTile),
-        (port) =>
-          port.isActive() &&
-          !port.isMarkedForDeletion() &&
-          !port.isUnderConstruction() &&
-          myComponent !== null &&
-          this.mg.hasWaterComponent(port.tile(), myComponent),
-      );
-      if (nearestPort === null) {
-        this.tradeShip.delete(false);
-        this.active = false;
+      if (!this.retarget(this.nearestOwnPort(tradeShipOwner, curTile))) {
         return;
-      } else {
-        this._dstPort = nearestPort;
-        this.tradeShip.setTargetUnit(this._dstPort);
-        // Plan-driven units don't emit per-tick unit updates, so force a sync for the new target.
-        this.tradeShip.touch();
       }
     }
 
     if (curTile === this.dstPort()) {
-      this.complete();
+      this.arrive(curTile);
       return;
     }
 
@@ -168,7 +166,7 @@ export class TradeShipExecution implements Execution {
         this.tilesTraveled++;
         break;
       case PathStatus.COMPLETE:
-        this.complete();
+        this.arrive(curTile);
         return;
       case PathStatus.NOT_FOUND:
         console.warn("captured trade ship cannot find route");
@@ -178,6 +176,61 @@ export class TradeShipExecution implements Execution {
         this.active = false;
         return;
     }
+  }
+
+  /**
+   * Reached the destination. At an oil rig the ship loads and turns back to
+   * its owner's nearest port; everywhere else the voyage ends and pays.
+   */
+  private arrive(curTile: TileRef) {
+    if (!this.toOilRig()) {
+      this.complete();
+      return;
+    }
+    this.oilRig = this._dstPort;
+    const ship = this.tradeShip!;
+    const home = this.isOwnPort(this.srcPort, ship.owner(), curTile)
+      ? this.srcPort
+      : this.nearestOwnPort(ship.owner(), curTile);
+    this.retarget(home);
+  }
+
+  /** A finished, standing port of `owner` reachable by water from `from`. */
+  private isOwnPort(port: Unit, owner: Player, from: TileRef): boolean {
+    const component = this.mg.getWaterComponent(from);
+    return (
+      port.type() === UnitType.Port &&
+      port.owner() === owner &&
+      port.isActive() &&
+      !port.isMarkedForDeletion() &&
+      !port.isUnderConstruction() &&
+      component !== null &&
+      this.mg.hasWaterComponent(port.tile(), component)
+    );
+  }
+
+  private nearestOwnPort(owner: Player, from: TileRef): Unit | null {
+    return findClosestBy(
+      owner.units(UnitType.Port),
+      (port) => this.mg.manhattanDist(port.tile(), from),
+      (port) => this.isOwnPort(port, owner, from),
+    );
+  }
+
+  /** Sends the ship to `port`, or sinks it if there is none. */
+  private retarget(port: Unit | null): boolean {
+    const ship = this.tradeShip!;
+    if (port === null) {
+      ship.delete(false);
+      this.active = false;
+      return false;
+    }
+    this._dstPort = port;
+    ship.setTargetUnit(port);
+    // Plan-driven units don't emit per-tick unit updates, so force a sync for the new target.
+    ship.touch();
+    this.motionPlanDst = null;
+    return true;
   }
 
   private complete() {
@@ -209,6 +262,22 @@ export class TradeShipExecution implements Execution {
       this.mg
         .stats()
         .boatCapturedTrade(this.tradeShip!.owner(), this.origOwner, gold);
+    } else if (this.oilRig !== null) {
+      // Back from an oil rig: the ship's owner sells the oil at this port, and
+      // the rig's owner, if someone else, earns the same, as in port trade.
+      const owner = this.tradeShip!.owner();
+      owner.addGold(gold, this._dstPort.tile());
+      owner.addTradeGold(gold);
+      const rigOwner = this.oilRig.owner();
+      if (
+        rigOwner !== owner &&
+        this.oilRig.isActive() &&
+        owner.canTrade(rigOwner)
+      ) {
+        rigOwner.addGold(gold, this.oilRig.tile());
+        rigOwner.addTradeGold(gold);
+      }
+      this.mg.stats().boatArriveTrade(owner, rigOwner, gold);
     } else {
       this.srcPort.owner().addGold(gold, this.srcPort.tile());
       this._dstPort.owner().addGold(gold, this._dstPort.tile());
@@ -234,6 +303,11 @@ export class TradeShipExecution implements Execution {
     return this._dstPort.tile();
   }
 
+  /** Bound for an oil rig rather than a port. */
+  private toOilRig(): boolean {
+    return this._dstPort.type() === UnitType.OilRig;
+  }
+
   snapshot(w: SnapshotWriter): ExecRecord {
     return TradeShipExecutionSnapshot.write({
       active: this.active,
@@ -250,6 +324,7 @@ export class TradeShipExecution implements Execution {
       origOwner: w.player(this.origOwner),
       srcPort: w.unit(this.srcPort),
       dstPort: w.unit(this._dstPort),
+      oilRig: this.oilRig === null ? null : w.unit(this.oilRig),
     });
   }
 
@@ -267,6 +342,8 @@ export class TradeShipExecution implements Execution {
     this.origOwner = r.player(s.origOwner);
     this.srcPort = r.unit(s.srcPort);
     this._dstPort = r.unit(s.dstPort);
+    this.oilRig =
+      s.oilRig === null || s.oilRig === undefined ? null : r.unit(s.oilRig);
   }
 }
 
@@ -283,6 +360,8 @@ const TradeShipExecutionStateSchema = z.object({
   origOwner: zPlayerRef(),
   srcPort: zRef(),
   dstPort: zRef(),
+  /** Set once the ship has loaded at an oil rig; absent in older snapshots. */
+  oilRig: zRef().nullable().optional(),
 });
 type TradeShipExecutionState = z.infer<typeof TradeShipExecutionStateSchema>;
 

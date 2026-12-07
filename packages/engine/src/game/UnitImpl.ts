@@ -65,6 +65,8 @@ export class UnitImpl implements Unit {
   private _samLauncherState: SamLauncherState | undefined;
   private _radarLinks = 0;
   private _revealedUntil = 0;
+  private _descending = false;
+  private _orbit: { from: TileRef; toward: TileRef } | undefined = undefined;
   // Aircraft a SAM has fired on; nukes keep theirs in _nukeState.
   private _targetedBySam = false;
 
@@ -208,6 +210,9 @@ export class UnitImpl implements Unit {
       level: this.level(),
       radarLinks: this._radarLinks,
       revealed: this.isRevealed() ? true : undefined,
+      descending: this._descending ? true : undefined,
+      orbitFrom: this._orbit?.from,
+      orbitToward: this._orbit?.toward,
       hasTrainStation: this._hasTrainStation,
       trainType: this._trainType,
       loaded: this._loaded,
@@ -301,7 +306,9 @@ export class UnitImpl implements Unit {
   }
 
   maxHealth(): number {
-    const base = this.info().maxHealth ?? 1;
+    const info = this.info().maxHealth ?? 1;
+    // A port's health is per level: each level takes as many more shells.
+    const base = this._type === UnitType.Port ? info * this._level : info;
     // veterancy() is 0 for non-warships, so this returns base for them.
     return maxHealthWithVeterancy(
       base,
@@ -621,6 +628,25 @@ export class UnitImpl implements Unit {
     return this.mg.ticks() < this._revealedUntil;
   }
 
+  setDescending(descending: boolean): void {
+    if (descending === this._descending) return;
+    this._descending = descending;
+    this.mg.addUpdate(this.toUpdate());
+  }
+
+  isDescending(): boolean {
+    return this._descending;
+  }
+
+  setOrbit(from: TileRef, toward: TileRef): void {
+    this._orbit = { from, toward };
+    this.mg.addUpdate(this.toUpdate());
+  }
+
+  orbit(): { from: TileRef; toward: TileRef } | undefined {
+    return this._orbit;
+  }
+
   setRadarLinks(links: number): void {
     if (links === this._radarLinks) return;
     this._radarLinks = links;
@@ -804,6 +830,10 @@ export class UnitImpl implements Unit {
       };
     }
     this._level++;
+    if (this._type === UnitType.Port) {
+      // The new level comes with its health; damage taken stays.
+      this._health += toInt(this.info().maxHealth ?? 0);
+    }
     // unitCount()/unitsOwned() are level-weighted and memoised on these versions
     this.mg.bumpUnitsVersion();
     this._owner._myUnitsVersion++;
@@ -815,6 +845,7 @@ export class UnitImpl implements Unit {
 
   placeAtLevel(level: number): void {
     this._level = level;
+    if (this._type === UnitType.Port) this._health = toInt(this.maxHealth());
     this._missileTimerQueue = [];
     if (this._type === UnitType.SAMLauncher) {
       // No upgrade in progress: dynamicSamRange gives samRange(level).
@@ -837,6 +868,11 @@ export class UnitImpl implements Unit {
     if (this._level <= 0) {
       this.delete(true, destroyer);
       return;
+    }
+    if (this._type === UnitType.Port) {
+      // Its lost level's health goes with it.
+      const max = toInt(this.maxHealth());
+      if (this._health > max) this._health = max;
     }
     // unitCount()/unitsOwned() are level-weighted and memoised on these versions
     this.mg.bumpUnitsVersion();
@@ -913,6 +949,8 @@ export class UnitImpl implements Unit {
       level: this._level,
       radarLinks: this._radarLinks,
       revealedUntil: this._revealedUntil,
+      descending: this._descending,
+      orbit: this._orbit,
       targetedBySam: this._targetedBySam,
       targetable: this._targetable,
       loaded: this._loaded ?? null,
@@ -968,6 +1006,8 @@ export class UnitImpl implements Unit {
     this._level = s.level;
     this._radarLinks = s.radarLinks ?? 0;
     this._revealedUntil = s.revealedUntil ?? 0;
+    this._descending = s.descending ?? false;
+    this._orbit = s.orbit;
     this._targetedBySam = s.targetedBySam ?? false;
     this._targetable = s.targetable;
     this._loaded = s.loaded ?? undefined;
@@ -1028,6 +1068,8 @@ export const UnitSnapshot = snapshotType({
     // Missing from snapshots made before radars existed.
     radarLinks: zInt().optional(),
     revealedUntil: zInt().optional(),
+    descending: z.boolean().optional(),
+    orbit: z.object({ from: zTile(), toward: zTile() }).optional(),
     targetedBySam: z.boolean().optional(),
     targetable: z.boolean(),
     loaded: z.boolean().nullable(),

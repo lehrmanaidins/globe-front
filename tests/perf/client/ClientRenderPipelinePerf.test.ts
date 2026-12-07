@@ -786,6 +786,9 @@ function createDummyUnitState(
     samUpgradeDuration: null,
     radarLinks: 0,
     revealed: false,
+    descending: false,
+    orbitFrom: null,
+    orbitToward: null,
   };
 }
 

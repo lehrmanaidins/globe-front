@@ -37,14 +37,16 @@ import type {
 } from "../snapshot/SnapshotContext";
 import { ShellExecution } from "./ShellExecution";
 
-/** What a submarine's torpedoes go after, most wanted first. */
+/**
+ * What a submarine's torpedoes go after, most wanted first. Not trade
+ * ships: only warships take enemy vessels (they capture them).
+ */
 export const SUBMARINE_TARGETS = [
   UnitType.Submarine,
   UnitType.Warship,
   UnitType.TransportShip,
   UnitType.OilRig,
   UnitType.Hydrophone,
-  UnitType.TradeShip,
 ] as const;
 
 /** Whether `viewer`'s side can see `unit` (a hidden one needs a sensor). */

@@ -122,10 +122,18 @@ export class PortExecution implements Execution {
       const comp = this.mg.getWaterComponent(neighbor);
       if (comp !== null) sourceComponents.add(comp);
     }
+    const owner = this.port!.owner();
+    // Other players' ports, and the oil rigs of this player and of those it
+    // trades with: a rig earns only from the trade ships that reach it.
     const ports = this.mg
       .players()
-      .filter((p) => p !== this.port!.owner() && p.canTrade(this.port!.owner()))
-      .flatMap((p) => p.units(UnitType.Port))
+      .filter((p) => p === owner || p.canTrade(owner))
+      .flatMap((p) =>
+        p === owner
+          ? p.units(UnitType.OilRig)
+          : [...p.units(UnitType.Port), ...p.units(UnitType.OilRig)],
+      )
+      .filter((p) => p.type() !== UnitType.OilRig || !p.isUnderConstruction())
       .filter((p) => {
         for (const comp of sourceComponents) {
           if (this.mg.hasWaterComponent(p.tile(), comp)) return true;
@@ -149,7 +157,11 @@ export class PortExecution implements Execution {
       if (!tooClose && closeBonus) {
         multiplier++;
       }
-      if (!tooClose && this.port!.owner().isFriendly(otherPort.owner())) {
+      if (
+        !tooClose &&
+        (otherPort.owner() === owner ||
+          this.port!.owner().isFriendly(otherPort.owner()))
+      ) {
         multiplier++;
       }
       return { port: otherPort, weight: otherPort.level() * multiplier };

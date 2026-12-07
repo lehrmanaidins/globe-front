@@ -73,6 +73,10 @@
     "lightRadiusMultiplier": 1
   },
   "mapOverlay": {
+    "placementMaskR": 0.35,
+    "placementMaskG": 0.95,
+    "placementMaskB": 0.75,
+    "placementMaskAlpha": 0.32,
     "navalHighlight": false,
     "trailAlpha": 0.588,
     "spiralResolutionScale": 0.25,
@@ -331,6 +335,22 @@
     "traitorColorG": 0.2,
     "traitorColorB": 0.2,
     "flashHz": 2
+  },
+  "orbit": {
+    "altitudeRadii": 0.3,
+    "ownR": 0.45,
+    "ownG": 0.85,
+    "ownB": 1,
+    "otherR": 1,
+    "otherG": 0.45,
+    "otherB": 0.35,
+    "coneAlpha": 0.1,
+    "footprintAlpha": 0.16,
+    "hearingAlpha": 0.16,
+    "bandR": 1,
+    "bandG": 0.78,
+    "bandB": 0.3,
+    "bandAlpha": 0.22
   },
   "samRadius": {
     "strokeWidth": 1.5,

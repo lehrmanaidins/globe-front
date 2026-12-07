@@ -66,6 +66,7 @@ import {
   WARSHIP_EFFECT_BLOCK,
 } from "../utils/ColorUtils";
 import type { FlightTracker } from "../utils/GlobeFlights";
+import type { OrbitTracker } from "../utils/GlobeOrbits";
 import { createProgram, shaderSrc } from "../utils/GlUtils";
 
 const unitAtlasUrl = assetUrl("atlases/unit-atlas.png");
@@ -483,6 +484,7 @@ export class UnitPass {
     this.missileCount = 0;
     this.smoothSegs.length = 0;
     this.arcSegs.length = 0;
+    this.orbitSegs.length = 0;
 
     for (const unit of units.values()) {
       if (!unit.isActive || unit.waitTicks > 0) continue;
@@ -506,8 +508,12 @@ export class UnitPass {
 
       const isRetreatingWarship =
         unit.unitType === UT_WARSHIP && unit.retreating;
+      // Red while attacking: a warship or submarine with a target, or a rod
+      // from god ordered onto a spot.
       const isAngryWarship =
-        unit.unitType === UT_WARSHIP && unit.targetUnitId !== null;
+        ((unit.unitType === UT_WARSHIP || unit.unitType === UT_SUBMARINE) &&
+          unit.targetUnitId !== null) ||
+        (unit.unitType === UT_ROD_FROM_GOD && unit.targetTile !== null);
       const isFlicker = FLICKER_TYPES.has(unit.unitType);
 
       // Alt-view trade ship color from owner + destination port owner:
@@ -553,7 +559,19 @@ export class UnitPass {
       const x = unit.pos % this.mapW;
       const y = (unit.pos - x) / this.mapW;
 
-      if (isMissile && this.flights?.onArc(unit.id)) {
+      if (this.orbits?.has(unit.id)) {
+        // Over a globe: satellites and rods climb to orbit and circle there.
+        const p = this.orbits.place(unit.id, 1);
+        this.orbitSegs.push(this.missileCount, unit.id);
+        this.emitMissile(
+          p.x - 0.5,
+          p.y - 0.5,
+          unit.ownerID,
+          atlasIdx,
+          flags,
+          p.alt,
+        );
+      } else if (isMissile && this.flights?.onArc(unit.id)) {
         // Over a globe: on the flight's great-circle arc, at its altitude.
         const p = this.flights.place(unit.id, 1);
         this.arcSegs.push(this.missileCount, unit.id);
@@ -627,6 +645,15 @@ export class UnitPass {
   /** Globe maps: missiles fly at their altitude (GlobeFlights). */
   setFlights(flights: FlightTracker): void {
     this.flights = flights;
+  }
+
+  private orbits: OrbitTracker | null = null;
+  /** Satellites and rods: (instance index, unit id) pairs. */
+  private readonly orbitSegs: number[] = [];
+
+  /** Globe maps: satellites and rods fly at orbit altitude (GlobeOrbits). */
+  setOrbits(orbits: OrbitTracker): void {
+    this.orbits = orbits;
   }
 
   setAltView(active: boolean): void {
@@ -719,12 +746,20 @@ export class UnitPass {
   private applyMissileSmoothing(): void {
     const segs = this.smoothSegs;
     const arcs = this.arcSegs;
-    if (segs.length === 0 && arcs.length === 0) return;
+    const orbits = this.orbitSegs;
+    if (segs.length === 0 && arcs.length === 0 && orbits.length === 0) return;
     const alpha = this.tickAlpha();
     const f32 = this.missileBuf.float32;
     for (let i = 0; i < arcs.length; i += 2) {
       const off = arcs[i] * FLOATS_PER_INSTANCE;
       const p = this.flights!.place(arcs[i + 1], alpha);
+      f32[off + 0] = p.x - 0.5;
+      f32[off + 1] = p.y - 0.5;
+      f32[off + 4] = p.alt;
+    }
+    for (let i = 0; i < orbits.length; i += 2) {
+      const off = orbits[i] * FLOATS_PER_INSTANCE;
+      const p = this.orbits!.place(orbits[i + 1], alpha);
       f32[off + 0] = p.x - 0.5;
       f32[off + 1] = p.y - 0.5;
       f32[off + 4] = p.alt;

@@ -91,6 +91,8 @@ export const NUKE_MAGNITUDES: Readonly<
   [UT_ATOM_BOMB]: { inner: 12, outer: 30 },
   [UT_HYDROGEN_BOMB]: { inner: 80, outer: 100 },
   [UT_MIRV_WARHEAD]: { inner: 12, outer: 18 },
+  // A rod from god with a drop order: Config.rodMagnitude.
+  [UT_ROD_FROM_GOD]: { inner: 5, outer: 10 },
 };
 
 // ---------------------------------------------------------------------------
@@ -116,4 +118,14 @@ export const ALL_UNIT_TYPES = [
   UT_MISSILE_SILO,
   UT_TRAIN,
   UT_RADAR,
+  UT_HYDROPHONE,
+  UT_OIL_RIG,
+  UT_LAUNCH_COMPLEX,
+  UT_AIRPORT,
+  UT_SUBMARINE,
+  UT_SATELLITE,
+  UT_ROD_FROM_GOD,
+  UT_TRADE_PLANE,
+  UT_BOMBER,
+  UT_PARATROOPER,
 ] as const;

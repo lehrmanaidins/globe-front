@@ -418,6 +418,8 @@ export const UNIT_FIELDS: readonly FieldDef<UnitFields>[] = [
   ),
   field(["radarLinks", U8]),
   field(["revealed", BOOL]),
+  field(["descending", BOOL]),
+  field(["orbitFrom", maybe(U32, null)], ["orbitToward", maybe(U32, null)]),
 ];
 
 for (const [name, schema] of [

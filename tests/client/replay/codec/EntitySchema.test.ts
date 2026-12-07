@@ -148,6 +148,9 @@ const baseUnit: UnitState = {
   samUpgradeDuration: null,
   radarLinks: 0,
   revealed: false,
+  descending: false,
+  orbitFrom: null,
+  orbitToward: null,
 };
 
 const unitAlternatives: { [K in keyof UnitFields]: UnitFields[K] } = {
@@ -179,6 +182,9 @@ const unitAlternatives: { [K in keyof UnitFields]: UnitFields[K] } = {
   samUpgradeDuration: 150,
   radarLinks: 3,
   revealed: true,
+  descending: true,
+  orbitFrom: 1234,
+  orbitToward: 98765,
 };
 
 function roundTripFull<T>(

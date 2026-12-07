@@ -7,6 +7,8 @@
  *     mode (no local player)
  */
 
+import type { GameConfig } from "@openfront/engine-api/Schemas";
+import { Config } from "@openfront/engine-lib/configuration/Config";
 import { describe, expect, it } from "vitest";
 import {
   extractNukeTelegraphs,
@@ -20,7 +22,9 @@ import type {
   UnitState,
 } from "../../../../../src/client/render/types";
 import {
+  NUKE_MAGNITUDES,
   UT_ATOM_BOMB,
+  UT_ROD_FROM_GOD,
   UT_WARSHIP,
 } from "../../../../../src/client/render/types";
 
@@ -92,6 +96,9 @@ function nuke(overrides: Partial<UnitState> = {}): UnitState {
     samUpgradeDuration: null,
     radarLinks: 0,
     revealed: false,
+    descending: false,
+    orbitFrom: null,
+    orbitToward: null,
     ...overrides,
   };
 }
@@ -116,6 +123,28 @@ describe("extractNukeTelegraphs", () => {
       MAP_W,
     );
     expect(result).toHaveLength(0);
+  });
+
+  it("marks a rod from god's drop point until it strikes", () => {
+    const [t] = extractNukeTelegraphs(
+      units(nuke({ unitType: UT_ROD_FROM_GOD, targetTile: 742 })),
+      MAP_W,
+      1,
+    );
+    expect(t).toMatchObject({ x: 42, y: 7, innerRadius: 5, outerRadius: 10 });
+    expect(t.relation).toBe(TELEGRAPH_SELF);
+    // No drop order (or one the engine voided): no marker.
+    expect(
+      extractNukeTelegraphs(
+        units(nuke({ unitType: UT_ROD_FROM_GOD, targetTile: null })),
+        MAP_W,
+      ),
+    ).toEqual([]);
+  });
+
+  it("a rod's marker is the blast the engine strikes with", () => {
+    const config = new Config({} as unknown as GameConfig, false);
+    expect(NUKE_MAGNITUDES[UT_ROD_FROM_GOD]).toEqual(config.rodMagnitude());
   });
 
   it("marks the local player's own nukes as self", () => {

@@ -671,7 +671,7 @@ export class UserSettings {
   }
 
   snapBuildPreview() {
-    return this.getBool("settings.snapBuildPreview", false);
+    return this.getBool("settings.snapBuildPreview", true);
   }
 
   toggleSnapBuildPreview() {

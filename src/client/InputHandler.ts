@@ -25,6 +25,13 @@ import { ReplaySpeedMultiplier } from "./utilities/ReplaySpeedMultiplier";
 import { GameView, UnitView } from "./view";
 
 export class MouseUpEvent implements GameEvent {
+  /**
+   * Set by a handler that used the click for a unit order (selecting a rod
+   * from god, or telling one where to drop): the map then doesn't also take
+   * it as an attack.
+   */
+  claimed = false;
+
   constructor(
     public readonly x: number,
     public readonly y: number,

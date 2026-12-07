@@ -151,6 +151,9 @@ function createMockSAMStructures(
       samUpgradeDuration: isUpgrading ? 45 : null,
       radarLinks: 0,
       revealed: false,
+      descending: false,
+      orbitFrom: null,
+      orbitToward: null,
     };
 
     structures.set(state.id, state);

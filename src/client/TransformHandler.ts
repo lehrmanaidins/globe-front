@@ -151,6 +151,20 @@ export class TransformHandler {
     return this.canvasToScreenCoordinates(canvasCoords.x, canvasCoords.y);
   }
 
+  /**
+   * Screen position of a point `altRadii` globe radii above a tile (a unit
+   * in orbit). On a flat map there is no up: the tile's own position.
+   */
+  airToScreenCoordinates(
+    cell: Cell,
+    altRadii: number,
+  ): { x: number; y: number } {
+    if (!this.globe) return this.worldToScreenCoordinates(cell);
+    const p = this.globeCamera().airToScreen(cell.x, cell.y, altRadii);
+    if (p === null) return { x: -1e6, y: -1e6 };
+    return this.canvasToScreenCoordinates(p.x, p.y);
+  }
+
   screenToWorldCoordinates(screenX: number, screenY: number): Cell {
     const f = this.screenToWorldCoordinatesFloat(screenX, screenY);
     return new Cell(Math.floor(f.x), Math.floor(f.y));

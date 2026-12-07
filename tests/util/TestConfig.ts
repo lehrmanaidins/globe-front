@@ -12,6 +12,11 @@ export class TestConfig extends EngineConfig {
   private _spawnImmunityDuration: number = 0;
   private _nationSpawnImmunityDuration: number = 0;
 
+  // Tests still exercise the removed units' mechanics (hydrogen bombs, MIRVs).
+  removedUnits(): readonly UnitType[] {
+    return [];
+  }
+
   disableNavMesh(): boolean {
     return this.gameConfig().disableNavMesh ?? true;
   }

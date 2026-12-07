@@ -23,7 +23,8 @@ import markerVertSrc from "../shaders/nuke-trajectory/nuke-trajectory-marker.ver
 import fragSrc from "../shaders/nuke-trajectory/nuke-trajectory.frag.glsl?raw";
 import vertSrc from "../shaders/nuke-trajectory/nuke-trajectory.vert.glsl?raw";
 
-const NUM_SEGMENTS = 128;
+/** Segments of a trajectory; a globe path of its own has this many + 1 points. */
+export const NUM_SEGMENTS = 128;
 const VERTS_PER_PAIR = 2;
 const FLOATS_PER_VERT = 3; // (t, side, cumDist)
 
@@ -230,7 +231,12 @@ export class NukeTrajectoryPass {
   update(data: NukeTrajectoryData | null): void {
     this.data = data;
     this.visible = data !== null;
-    if (data?.globe && this.track) {
+    if (data?.globe?.points && this.track) {
+      this.track.stripThrough(data.globe.points, this.globeVerts, 0);
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.globeBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.globeVerts);
+    } else if (data?.globe && this.track) {
       const g = data.globe;
       this.track.strip(
         g.type,
@@ -434,7 +440,9 @@ export class NukeTrajectoryPass {
     // Markers at points along the arc.
     const markers: [number, number][] = [];
     if (d.tUntargetableStart >= 0) {
-      markers.push([d.tUntargetableStart, 0], [d.tUntargetableEnd, 0]);
+      markers.push([d.tUntargetableStart, 0]);
+      // A path that stays out of reach to its end has no second ring.
+      if (d.tUntargetableEnd < 1) markers.push([d.tUntargetableEnd, 0]);
     }
     if (d.tSamIntercept < 1.0) markers.push([d.tSamIntercept, 1]);
     if (markers.length === 0 || !d.globe) return;
@@ -446,15 +454,20 @@ export class NukeTrajectoryPass {
     const track = this.track!;
     const [dx, dy] = track.delta(d.globe.src, d.globe.dst);
     const len = Math.sqrt(dx * dx + dy * dy);
+    const points = d.globe.points;
     for (const [t, type] of markers) {
-      track.point(
-        d.globe.src,
-        d.globe.dst,
-        t,
-        flightAltitude(d.globe.type, t, len),
-        this.markerPoint,
-        0,
-      );
+      if (points) {
+        pointAlong(points, t, this.markerPoint);
+      } else {
+        track.point(
+          d.globe.src,
+          d.globe.dst,
+          t,
+          flightAltitude(d.globe.type, t, len),
+          this.markerPoint,
+          0,
+        );
+      }
       gl.uniform3fv(mu("uMarkerPoint"), this.markerPoint);
       gl.uniform4f(mu("uMarker"), t, type, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -471,6 +484,21 @@ export class NukeTrajectoryPass {
     gl.deleteProgram(this.markerProgram);
     gl.deleteVertexArray(this.lineVAO);
     gl.deleteVertexArray(this.markerVAO);
+  }
+}
+
+/** The point fraction t (by point, evenly) along a path of xyz points. */
+export function pointAlong(
+  points: Float32Array,
+  t: number,
+  out: Float32Array,
+): void {
+  const last = points.length / 3 - 1;
+  const f = Math.max(0, Math.min(1, t)) * last;
+  const i = Math.min(last - 1, Math.floor(f));
+  const w = f - i;
+  for (let k = 0; k < 3; k++) {
+    out[k] = points[i * 3 + k] * (1 - w) + points[(i + 1) * 3 + k] * w;
   }
 }
 

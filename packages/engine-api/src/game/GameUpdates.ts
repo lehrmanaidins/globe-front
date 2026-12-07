@@ -36,7 +36,7 @@ export interface GameUpdateViewData {
    */
   packedMotionPlans?: Uint32Array;
   /**
-   * Packed unit updates (stride of 22 floats per unit, see UNIT_UPDATE_STRIDE).
+   * Packed unit updates (stride of 24 floats per unit, see UNIT_UPDATE_STRIDE).
    */
   packedUnitUpdates?: Float64Array;
   /**
@@ -225,6 +225,12 @@ export interface UnitUpdate {
   radarLinks?: number;
   // Hidden units (submarines): shown to everyone for now, e.g. after firing.
   revealed?: boolean;
+  // Rods from god: coming down out of orbit onto their target.
+  descending?: boolean;
+  // Satellites and rods from god: their orbit is the great circle from
+  // orbitFrom (their launch complex) heading toward orbitToward.
+  orbitFrom?: number;
+  orbitToward?: number;
 }
 
 export interface AttackUpdate {

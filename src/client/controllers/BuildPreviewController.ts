@@ -13,6 +13,7 @@ import {
   bulkCost,
   Cell,
   PlayerBuildableUnitType,
+  SeaStructures,
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
@@ -20,6 +21,10 @@ import {
   listNukeBreakAlliance,
   wouldNukeBreakAlliance,
 } from "@openfront/engine-lib/execution/NukeAlliance";
+import {
+  greatCircleTiles,
+  rodDropPlan,
+} from "@openfront/engine-lib/game/Orbit";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
 import { CubeProjection } from "../globe/CubeGlobe";
@@ -49,6 +54,7 @@ import {
 import { UIState } from "../UIState";
 import { UserSettings } from "../UserSettings";
 import { GameView } from "../view";
+import { seaPlacementMask } from "./SeaPlacementMask";
 
 function requiresMissileSilo(unitType: UnitType | null | undefined): boolean {
   return (
@@ -177,13 +183,23 @@ function isGhostDataEqual(
   );
 }
 
+/**
+ * The launcher the engine fires a nuke of `nukeType` at `target` from
+ * (PlayerImpl.nukeSpawn): my nearest ready missile silo or, for an atom
+ * bomb, submarine with its missile loaded, by the map's own distance (on a
+ * globe, across its faces' folds).
+ */
 function findBestSilo(
   myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
   game: GameView,
-  dstX: number,
-  dstY: number,
+  target: TileRef,
+  nukeType: UnitType,
 ) {
-  const silos = myPlayer.units(UnitType.MissileSilo);
+  const silos = myPlayer.units(
+    ...(nukeType === UnitType.AtomBomb
+      ? [UnitType.MissileSilo, UnitType.Submarine]
+      : [UnitType.MissileSilo]),
+  );
   let bestSilo: (typeof silos)[number] | null = null;
   let minDistance = Infinity;
   for (let i = 0; i < silos.length; i++) {
@@ -191,14 +207,102 @@ function findBestSilo(
     if (!u.isActive() || u.isInCooldown() || u.isUnderConstruction()) {
       continue;
     }
-    const dist =
-      Math.abs(game.x(u.tile()) - dstX) + Math.abs(game.y(u.tile()) - dstY);
+    const dist = game.manhattanDist(u.tile(), target);
     if (dist < minDistance) {
       minDistance = dist;
       bestSilo = u;
     }
   }
   return bestSilo;
+}
+
+/** A satellite's orbit as tiles, worked out once per satellite. */
+const satelliteRings = new Map<number, readonly number[]>();
+
+/** My satellites in orbit with a rod loaded: each one's orbit and where on it it is. */
+export function loadedSatellites(
+  myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
+  game: GameView,
+): { id: number; ring: readonly number[]; at: number }[] {
+  const n = game.cubeFaceSize?.() ?? 0;
+  if (n <= 0) return [];
+  const out: { id: number; ring: readonly number[]; at: number }[] = [];
+  for (const sat of myPlayer.units(UnitType.Satellite)) {
+    if (!sat.isActive() || sat.isUnderConstruction() || sat.isInCooldown()) {
+      continue;
+    }
+    const { orbitFrom, orbitToward } = sat.state;
+    if (orbitFrom === null || orbitToward === null) continue;
+    let ring = satelliteRings.get(sat.id());
+    if (ring === undefined) {
+      ring = greatCircleTiles({ cubeFaceSize: () => n }, orbitFrom, orbitToward);
+      satelliteRings.set(sat.id(), ring);
+    }
+    out.push({ id: sat.id(), ring, at: ring.indexOf(sat.tile()) });
+  }
+  return out;
+}
+
+/**
+ * The satellite the engine would drop a rod from god on `target` from
+ * (PlayerImpl.rodSatellite): of the loaded ones, whose band reaches the
+ * target, the one there soonest; with its ring and the drop (rodDropPlan).
+ * Null when none can.
+ */
+export function findRodSatellite(
+  game: GameView,
+  target: TileRef,
+  loaded: readonly { id: number; ring: readonly number[]; at: number }[],
+): {
+  id: number;
+  ring: readonly number[];
+  at: number;
+  ahead: number;
+} | null {
+  const config = game.config();
+  let best: ReturnType<typeof findRodSatellite> = null;
+  for (const { id, ring, at } of loaded) {
+    const plan = rodDropPlan(
+      game,
+      ring,
+      at,
+      target,
+      config.rodDropTolerance(),
+      config.rodDeorbitMinLead(),
+    );
+    if (plan !== null && (best === null || plan.ahead < best.ahead)) {
+      best = { id, ring, at, ahead: plan.ahead };
+    }
+  }
+  return best;
+}
+
+/**
+ * The tile of the launch complex the engine would launch from toward
+ * `target` (PlayerImpl.orbitalSpawn): my nearest one, by atlas distance,
+ * that is finished, active and has a pad free. Null when none can.
+ */
+function findLaunchComplex(
+  myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
+  game: GameView,
+  target: TileRef,
+): TileRef | null {
+  const tx = game.x(target);
+  const ty = game.y(target);
+  let best: TileRef | null = null;
+  let bestDist = Infinity;
+  for (const c of myPlayer.units(UnitType.LaunchComplex)) {
+    if (!c.isActive() || c.isUnderConstruction() || c.isInCooldown()) continue;
+    if (c.tile() === target) continue;
+    const dx = game.x(c.tile()) - tx;
+    const dy = game.y(c.tile()) - ty;
+    const d = dx * dx + dy * dy;
+    if (d < bestDist) {
+      bestDist = d;
+      best = c.tile();
+    }
+  }
+  return best;
 }
 
 function samThreatens(
@@ -253,6 +357,9 @@ function isTrajectoryEqual(
   );
 }
 
+/** How often the sea placement mask is recomputed while held, in ticks. */
+const PLACEMENT_MASK_REFRESH_TICKS = 10;
+
 export class BuildPreviewController implements Controller {
   /** Current ghost (null when no build type is active). */
   private ghostUnit: { buildableUnit: BuildableUnit } | null = null;
@@ -297,6 +404,10 @@ export class BuildPreviewController implements Controller {
   // the Bezier each frame with the live cursor position as the destination so
   // the arc tracks the cursor smoothly instead of snapping tile-to-tile.
   private nukeTrajectoryStatic: NukeTrajectoryStatic | null = null;
+
+  /** The sea structure the placement mask is shown for, or null. */
+  private placementMaskType: UnitType | null = null;
+  private placementMaskTick = 0;
 
   // Cached state for cursorLoop idle-diffing.
   private prevGhostDataRef: GhostPreviewData | null = null;
@@ -467,6 +578,8 @@ export class BuildPreviewController implements Controller {
   }
 
   private track: GlobeTrack | null | undefined;
+  /** What the orbit preview shows (type, complex, target); null when off. */
+  private orbitPreviewKey: string | null = null;
 
   /** The globe's track geometry, or null on a flat map. */
   private globeTrack(): GlobeTrack | null {
@@ -500,6 +613,54 @@ export class BuildPreviewController implements Controller {
     if (!this.isQueryInFlight) {
       this.renderGhost();
     }
+    this.updatePlacementMask();
+  }
+
+  /**
+   * While an oil rig or hydrophone is held, tint the sea where it may go.
+   * Computed when it is picked and every PLACEMENT_MASK_REFRESH_TICKS after,
+   * as borders and structures change; cleared when it is put down.
+   */
+  private updatePlacementMask(): void {
+    const type = this.uiState.ghostStructure;
+    const me = this.game.myPlayer();
+    const sea = type !== null && SeaStructures.has(type) && me !== null;
+    if (!sea) {
+      if (this.placementMaskType !== null) {
+        this.placementMaskType = null;
+        this.view.setPlacementMask(null);
+      }
+      return;
+    }
+    const tick = this.game.ticks();
+    if (
+      this.placementMaskType === type &&
+      tick - this.placementMaskTick < PLACEMENT_MASK_REFRESH_TICKS
+    ) {
+      return;
+    }
+    this.placementMaskType = type;
+    this.placementMaskTick = tick;
+    const config = this.game.config();
+    const structures = this.game
+      .units(...Structures.types)
+      .map((u) => u.tile());
+    this.view.setPlacementMask(
+      seaPlacementMask(
+        this.game,
+        me.smallID(),
+        structures,
+        config.seaStructureMaxCoastDistance(),
+        config.structureMinDist(),
+        // An oil rig reaches out from my oil rigs too.
+        type === UnitType.OilRig
+          ? me
+              .units(UnitType.OilRig)
+              .filter((u) => u.isActive())
+              .map((u) => u.tile())
+          : [],
+      ),
+    );
   }
 
   /**
@@ -753,6 +914,7 @@ export class BuildPreviewController implements Controller {
       this.lastGhostData = null;
       this.view.updateGhostPreview(null);
       this.clearNukeTrajectory();
+      this.clearOrbitPreview();
       return;
     }
 
@@ -790,6 +952,101 @@ export class BuildPreviewController implements Controller {
     // The trajectory target is tracked separately from the ghost tile:
     // impassable terrain voids the ghost but still gets a trajectory arc.
     this.updateNukeTrajectoryPreview(trajectoryTileRef);
+    this.updateOrbitPreview(trajectoryTileRef);
+  }
+
+  /**
+   * For a Satellite ghost on a globe, push the orbit it would fly: from the
+   * launch complex the engine would pick (PlayerImpl.orbitalSpawn: my
+   * nearest finished complex with a pad free) toward the cursor. For a
+   * RodFromGod ghost, the drop: the band of the satellite that would drop
+   * it, and its path down onto the cursor. Cleared otherwise, or when
+   * nothing can launch.
+   */
+  private updateOrbitPreview(tileRef: TileRef | undefined): void {
+    const type = this.ghostUnit?.buildableUnit.type;
+    const myPlayer = this.game.myPlayer();
+    const n = this.game.cubeFaceSize?.() ?? 0;
+    if (
+      (type !== UnitType.Satellite && type !== UnitType.RodFromGod) ||
+      tileRef === undefined ||
+      myPlayer === null ||
+      n <= 0
+    ) {
+      this.clearOrbitPreview();
+      return;
+    }
+    if (type === UnitType.RodFromGod) {
+      this.updateRodPreview(myPlayer, tileRef);
+      return;
+    }
+    const complex = findLaunchComplex(myPlayer, this.game, tileRef);
+    if (complex === null) {
+      this.clearOrbitPreview();
+      return;
+    }
+    // SAMs that could shoot it down on its way up: any not friendly to me
+    // (SAMLauncherExecution fires at a climbing craft that isn't friendly).
+    this.populateAlliesAndTeammates(myPlayer);
+    const sams = collectThreateningSams(
+      this.game,
+      myPlayer,
+      this.teammateIds,
+      this.allyIds,
+      EMPTY_ID_SET,
+    );
+    const key = `${type}:${complex}:${tileRef}:${sams
+      .map((m) => `${m.x},${m.y},${m.r}`)
+      .join(";")}`;
+    if (key === this.orbitPreviewKey) return;
+    const ring = greatCircleTiles({ cubeFaceSize: () => n }, complex, tileRef);
+    if (ring.length < 3) {
+      this.clearOrbitPreview();
+      return;
+    }
+    this.orbitPreviewKey = key;
+    this.view.updateOrbitPreview({ ring, unitType: type, sams });
+  }
+
+  private updateRodPreview(
+    myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
+    target: TileRef,
+  ): void {
+    const loaded = loadedSatellites(myPlayer, this.game);
+    if (loaded.length === 0) {
+      this.clearOrbitPreview();
+      return;
+    }
+    const sat = findRodSatellite(this.game, target, loaded);
+    // The satellite moves every tick, so the path is redrawn as it does;
+    // the bands change as satellites drop and load rods.
+    const key = `rod:${loaded.map((s) => s.id).join(",")}:${
+      sat === null ? "-" : `${sat.id}:${sat.at}:${target}`
+    }`;
+    if (key === this.orbitPreviewKey) return;
+    this.orbitPreviewKey = key;
+    this.view.updateOrbitPreview({
+      ring: sat?.ring ?? [],
+      unitType: UnitType.RodFromGod,
+      sams: [],
+      strike:
+        sat === null
+          ? undefined
+          : {
+              at: sat.at,
+              ahead: sat.ahead,
+              target,
+              lead: this.game.config().rodDeorbitLead(),
+            },
+      // Everywhere a rod can be fired at now, highlighted while it's held.
+      reach: loaded.map((s) => s.ring),
+    });
+  }
+
+  private clearOrbitPreview(): void {
+    if (this.orbitPreviewKey === null) return;
+    this.orbitPreviewKey = null;
+    this.view.updateOrbitPreview(null);
   }
 
   /**
@@ -838,8 +1095,8 @@ export class BuildPreviewController implements Controller {
     const bestSilo = findBestSilo(
       myPlayer,
       this.game,
-      this.game.x(tileRef!),
-      this.game.y(tileRef!),
+      tileRef!,
+      this.ghostUnit!.buildableUnit.type,
     );
     if (!bestSilo) {
       this.clearNukeTrajectory();
@@ -892,9 +1149,14 @@ export class BuildPreviewController implements Controller {
       }
       case UnitType.Radar:
         return this.game.config().radarLinkRange();
+      case UnitType.Hydrophone:
+        // How far off it hears submarines.
+        return this.game.config().hydrophoneRange();
       case UnitType.AtomBomb:
       case UnitType.HydrogenBomb:
         return this.game.config().nukeMagnitudes(u.type).outer;
+      case UnitType.RodFromGod:
+        return this.game.config().rodMagnitude().outer;
       case UnitType.Factory:
         return this.game.config().trainStationMaxRange();
       case UnitType.DefensePost:
@@ -1496,6 +1758,7 @@ export class BuildPreviewController implements Controller {
     this.resetCursorCaches();
     this.view.updateGhostPreview(null);
     this.clearNukeTrajectory();
+    this.clearOrbitPreview();
   }
 
   private removeGhostStructure() {

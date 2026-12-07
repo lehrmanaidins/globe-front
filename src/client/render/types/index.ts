@@ -17,6 +17,7 @@ export type {
   NukeExplosionRenderParams,
   NukeTelegraphData,
   NukeTrajectoryData,
+  OrbitPreviewData,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,

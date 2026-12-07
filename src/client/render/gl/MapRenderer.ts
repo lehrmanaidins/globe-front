@@ -23,6 +23,7 @@ import type {
   NameEntry,
   NukeTelegraphData,
   NukeTrajectoryData,
+  OrbitPreviewData,
   PlayerState,
   PlayerStatic,
   PlayerStatusData,
@@ -300,6 +301,11 @@ export class MapRenderer {
   }
 
   /** Update ghost structure preview (build-mode visualization). null = clear. */
+  /** Tint the sea tiles a held sea structure may go on (null: none). */
+  setPlacementMask(mask: Uint8Array | null): void {
+    this.renderer?.setPlacementMask(mask);
+  }
+
   updateGhostPreview(data: GhostPreviewData | null): void {
     this.renderer?.updateGhostPreview(data);
   }
@@ -309,6 +315,11 @@ export class MapRenderer {
   /** Update nuke trajectory preview arc. null = hide. */
   updateNukeTrajectory(data: NukeTrajectoryData | null): void {
     this.renderer?.updateNukeTrajectory(data);
+  }
+
+  /** The orbit a satellite or rod ghost would fly (globe maps); null clears it. */
+  updateOrbitPreview(data: OrbitPreviewData | null): void {
+    this.renderer?.updateOrbitPreview(data);
   }
 
   /** Update in-flight nuke target telegraph circles. */

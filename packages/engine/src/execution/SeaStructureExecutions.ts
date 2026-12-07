@@ -70,11 +70,14 @@ export const HydrophoneExecutionSnapshot = execSnapshotType({
   cls: () => HydrophoneExecution,
 });
 
-/** How often an oil rig pays out and checks for a capture, in ticks. */
+/** How often an oil rig checks for a capture, in ticks. */
 export const OIL_RIG_INTERVAL = 10;
 
 /**
- * A finished oil rig: pays its owner every OIL_RIG_INTERVAL ticks. An enemy
+ * A finished oil rig. It earns nothing by itself: like a port it is a trade
+ * destination, and pays out when a trade ship reaches it (PortExecution
+ * sends them, from its owner's ports and from those of players it trades
+ * with; TradeShipExecution pays). An enemy
  * warship that stays within capture range, with no warship of the owner or
  * a friend there to contest it, takes the rig over after
  * oilRigCaptureTicks. Submarine torpedoes (and warship shells) can sink it.
@@ -103,9 +106,6 @@ export class OilRigExecution implements Execution {
       return;
     }
     if (this.mg.ticks() % OIL_RIG_INTERVAL !== 0) return;
-
-    const owner = this.rig.owner();
-    owner.addGold(this.mg.config().oilRigGold(), this.rig.tile());
     this.checkCapture();
   }
 

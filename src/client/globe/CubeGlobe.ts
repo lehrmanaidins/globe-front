@@ -273,6 +273,35 @@ export class GlobeCamera {
     return q === null ? null : this.vecToScreen(q);
   }
 
+  /**
+   * Screen position of the point `altRadii` globe radii above tile (x, y)
+   * (a satellite or rod in orbit), or null when the globe is in front of it.
+   */
+  airToScreen(
+    x: number,
+    y: number,
+    altRadii: number,
+  ): { x: number; y: number } | null {
+    const q = this.proj.tileToVec(x, y);
+    if (q === null) return null;
+    const k = 1 + altRadii;
+    const v: Vec3 = [
+      q[0] * k - this.eye[0],
+      q[1] * k - this.eye[1],
+      q[2] * k - this.eye[2],
+    ];
+    // Hidden if the line from the eye meets the globe before the point.
+    const a = dot(v, v);
+    const b = dot(this.eye, v);
+    const c = dot(this.eye, this.eye) - 1;
+    const disc = b * b - a * c;
+    if (disc > 0) {
+      const t = (-b - Math.sqrt(disc)) / a;
+      if (t > 0 && t < 1) return null;
+    }
+    return this.project(v);
+  }
+
   vecToScreen(q: Vec3): { x: number; y: number } | null {
     const v: Vec3 = [
       q[0] - this.eye[0],

@@ -76,6 +76,9 @@ export function unitStateFromUpdate(u: UnitUpdate): UnitState {
     samUpgradeDuration: u.samUpgrade?.duration ?? null,
     radarLinks: u.radarLinks ?? 0,
     revealed: u.revealed ?? false,
+    descending: u.descending ?? false,
+    orbitFrom: u.orbitFrom ?? null,
+    orbitToward: u.orbitToward ?? null,
   };
 }
 
@@ -111,6 +114,9 @@ export function applyUnitUpdateInPlace(target: UnitState, u: UnitUpdate): void {
   target.samUpgradeDuration = u.samUpgrade?.duration ?? null;
   target.radarLinks = u.radarLinks ?? 0;
   target.revealed = u.revealed ?? false;
+  target.descending = u.descending ?? false;
+  target.orbitFrom = u.orbitFrom ?? null;
+  target.orbitToward = u.orbitToward ?? null;
 }
 
 function gamePlayerTypeToEnum(t: PlayerType): PlayerTypeEnum {
