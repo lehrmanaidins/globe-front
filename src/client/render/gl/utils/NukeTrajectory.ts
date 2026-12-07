@@ -5,7 +5,9 @@
  * Pure functions, no game dependencies.
  */
 
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import type { NukeTrajectoryData } from "../../types";
+import { type GlobeTrack, globeTrajectoryThresholds } from "./GlobeFlights";
 
 // Upstream constants
 const PARABOLA_MIN_HEIGHT = 50;
@@ -388,4 +390,46 @@ export function buildNukeTrajectory(
     sams,
   );
   return { ...cpRender, ...th };
+}
+
+/**
+ * NukeTrajectoryData on a globe map: a straight ground track from the silo
+ * to the cursor tile, with the stretch above every SAM's reach and the first
+ * dome to catch it worked out from the flight's altitude.
+ */
+export function buildGlobeNukeTrajectory(
+  track: GlobeTrack,
+  srcX: number,
+  srcY: number,
+  dstX: number,
+  dstY: number,
+  sams: readonly SAMInfo[],
+): NukeTrajectoryData {
+  const w = track.width;
+  const h = track.topo.height;
+  const tx = clamp(Math.round(dstX), 0, w - 1);
+  const ty = clamp(Math.round(dstY), 0, h - 1);
+  const src = srcY * w + srcX;
+  const dst = ty * w + tx;
+  const type = UnitType.AtomBomb;
+  const th = globeTrajectoryThresholds(
+    track,
+    type,
+    src,
+    dst,
+    sams,
+    MAX_SAM_RANGE,
+  );
+  return {
+    p0x: srcX,
+    p0y: srcY,
+    p1x: srcX,
+    p1y: srcY,
+    p2x: dstX,
+    p2y: dstY,
+    p3x: dstX,
+    p3y: dstY,
+    ...th,
+    globe: { src, dst, type },
+  };
 }

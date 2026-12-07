@@ -132,6 +132,7 @@ export class GameView implements GameLike {
 
   private unitGrid: UnitGrid<UnitView>;
   private readonly motion = new MotionPlanResolver();
+  private readonly flightOrigins = new Map<number, number>();
   /** How the resolver moves this view's units. */
   private readonly plannedUnits: PlannedUnits = {
     tileOf: (id) => {
@@ -223,6 +224,7 @@ export class GameView implements GameLike {
       relationsDirty: false,
       allianceClusters: new Map(),
       nukeTelegraphs: [],
+      flightOrigins: this.flightOrigins,
       attackRings: [],
       structuresDirty: false,
     };
@@ -581,6 +583,11 @@ export class GameView implements GameLike {
     if (this._clustersDirty) {
       this._clustersDirty = false;
       f.allianceClusters = computeAllianceClusters(this._playerStates);
+    }
+    // Where each planned unit set off (missile altitudes over a globe).
+    this.flightOrigins.clear();
+    for (const [id, plan] of this.motion.gridPlans()) {
+      if (plan.path.length > 0) this.flightOrigins.set(id, plan.path[0]);
     }
     f.nukeTelegraphs = extractNukeTelegraphs(
       this._unitStates,

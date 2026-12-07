@@ -13,6 +13,8 @@ uniform float uPipStride;  // vertical spacing between stacked pips, in tiles
 out vec2 vLocalPos;        // [0, barWidth] x [0, barHeight]
 flat out float vProgress;
 
+#include "globe-place"
+
 void main() {
   float worldX = aInstData.x;
   float worldY = aInstData.y;
@@ -25,8 +27,7 @@ void main() {
   vec2 barOrigin = center + offset;
   vec2 worldPos = barOrigin + aPos * uBarSize;
 
-  vec3 clip = uCamera * vec3(worldPos, 1.0);
-  gl_Position = vec4(clip.xy, 0.0, 1.0);
+  gl_Position = mapPlace(uCamera, center, worldPos - center);
 
   vLocalPos = aPos * uBarSize;
 }

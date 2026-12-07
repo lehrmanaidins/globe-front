@@ -12,6 +12,7 @@ uniform float uQuadHalfPx;          // half-width of quad in pixels
 out float vT;          // curve parameter (0..1)
 out float vArcDist;    // cumulative arc distance (world units)
 out float vEdgeDist;   // -1..+1 across the line width
+out float vGlobeVis;   // flat maps: always shown
 
 vec2 bezier(float t) {
   float T = 1.0 - t;
@@ -40,6 +41,7 @@ void main() {
   pos += 0.5; // tile center offset
 
   vT = t;
+  vGlobeVis = 1.0;
   vEdgeDist = side;
   vArcDist = aVertex.z;
 

@@ -16,6 +16,69 @@ uint getOwner(ivec2 c) {
   return texelFetch(uTileTex, c, 0).r & uint(OWNER_MASK);
 }
 
+// Cube-sphere maps (utils/CubeFolds.ts): a cardinal step off a face's edge
+// lands elsewhere in the atlas. uCubeN is 0 on a flat map.
+uniform int uCubeN;
+uniform vec4 uFold[24];   // per face and direction: P.xy, D.xy
+uniform int uCellFace[12];
+
+// dir: 0 north, 1 south, 2 west, 3 east.
+uint stepOwner(ivec2 tc, ivec2 step, int dir) {
+  ivec2 c = tc + step;
+  if (uCubeN > 0) {
+    ivec2 cell = tc / uCubeN;
+    bool off = c.x < 0 || c.y < 0 || c.x / uCubeN != cell.x || c.y / uCubeN != cell.y;
+    if (off) {
+      int f = uCellFace[cell.y * 4 + cell.x];
+      if (f < 0) return 0u;
+      ivec2 local = tc - cell * uCubeN;
+      float t = float(dir < 2 ? local.x : local.y);
+      vec4 fd = uFold[f * 4 + dir];
+      c = ivec2(fd.xy + t * fd.zw + 0.5);
+    }
+  }
+  return getOwner(c);
+}
+
+// The owner `off` tiles from tc (the highlight's thickening rings). Across
+// one folded face edge, the offset carries on straight into the next face;
+// past a cube corner there is no single way round, so it reads as `self`
+// (no edge) and the cardinal check above decides.
+uint ringOwner(ivec2 tc, ivec2 off, uint self) {
+  ivec2 c = tc + off;
+  if (uCubeN == 0) return getOwner(c);
+  int n = uCubeN;
+  ivec2 cell = tc / n;
+  ivec2 lo = cell * n;
+  ivec2 hi = lo + (n - 1);
+  bool outX = c.x < lo.x || c.x > hi.x;
+  bool outY = c.y < lo.y || c.y > hi.y;
+  if (!outX && !outY) return getOwner(c);
+  if (outX && outY) return self;
+  int f = uCellFace[cell.y * 4 + cell.x];
+  if (f < 0) return 0u;
+  int dir;
+  int t;
+  int k;
+  if (outY) {
+    dir = c.y < lo.y ? 0 : 1;
+    t = c.x - lo.x;
+    k = dir == 0 ? lo.y - c.y : c.y - hi.y;
+  } else {
+    dir = c.x < lo.x ? 2 : 3;
+    t = c.y - lo.y;
+    k = dir == 2 ? lo.x - c.x : c.x - hi.x;
+  }
+  vec4 fd = uFold[f * 4 + dir];
+  // The first tile over the edge, then k - 1 more straight into that face.
+  ivec2 p = ivec2(fd.xy + float(t) * fd.zw + 0.5);
+  ivec2 centre = (p / n) * n + n / 2;
+  ivec2 inward = abs(fd.z) > 0.5
+    ? ivec2(0, p.y < centre.y ? 1 : -1)
+    : ivec2(p.x < centre.x ? 1 : -1, 0);
+  return getOwner(p + inward * (k - 1));
+}
+
 void main() {
   ivec2 tc = ivec2(gl_FragCoord.xy);
   if (tc.x >= int(uMapSize.x) || tc.y >= int(uMapSize.y)) discard;
@@ -29,10 +92,10 @@ void main() {
 
   if (owner != 0u) {
     // Cardinal neighbor check (standard border)
-    uint n = getOwner(tc + ivec2( 0, -1));
-    uint s = getOwner(tc + ivec2( 0,  1));
-    uint w = getOwner(tc + ivec2(-1,  0));
-    uint e = getOwner(tc + ivec2( 1,  0));
+    uint n = stepOwner(tc, ivec2( 0, -1), 0);
+    uint s = stepOwner(tc, ivec2( 0,  1), 1);
+    uint w = stepOwner(tc, ivec2(-1,  0), 2);
+    uint e = stepOwner(tc, ivec2( 1,  0), 3);
 
     bool isBorder = (n != owner) || (s != owner) || (w != owner) || (e != owner);
 
@@ -58,14 +121,14 @@ void main() {
           // Check all tiles at Chebyshev distance d
           for (int i = -d; i <= d; i++) {
             // Top/bottom edges
-            if (getOwner(tc + ivec2(i, -d)) != owner) { found = true; break; }
-            if (getOwner(tc + ivec2(i,  d)) != owner) { found = true; break; }
+            if (ringOwner(tc, ivec2(i, -d), owner) != owner) { found = true; break; }
+            if (ringOwner(tc, ivec2(i,  d), owner) != owner) { found = true; break; }
           }
           if (!found) {
             for (int i = -d + 1; i <= d - 1; i++) {
               // Left/right edges (excluding corners already checked)
-              if (getOwner(tc + ivec2(-d, i)) != owner) { found = true; break; }
-              if (getOwner(tc + ivec2( d, i)) != owner) { found = true; break; }
+              if (ringOwner(tc, ivec2(-d, i), owner) != owner) { found = true; break; }
+              if (ringOwner(tc, ivec2( d, i), owner) != owner) { found = true; break; }
             }
           }
           if (found) {

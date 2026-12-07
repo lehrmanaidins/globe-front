@@ -4,6 +4,7 @@ import {
   TerraNullius,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import { mirvSeparationOffset } from "@openfront/engine-lib/game/FlightAltitude";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   SnapshotError,
@@ -148,11 +149,17 @@ export class MirvExecution implements Execution {
           this.player.updateRelation(this.targetPlayer, -100);
         }
       }
-      const x = Math.floor((this.baseX + this.vx(this.nuke.tile())) / 2);
-      const y = this.globe()
-        ? this.baseY - 450
-        : Math.max(0, this.baseY - 500) + 50;
-      this.separateDst = this.vtile(x, y);
+      if (this.globe()) {
+        // Release on the straight track, short of the target (no "up" on a
+        // sphere to swing out towards).
+        const d = this.mg.delta(this.dst, this.nuke.tile());
+        const [ox, oy] = mirvSeparationOffset(d[0], d[1]);
+        this.separateDst = this.mg.offset(this.dst, ox, oy);
+      } else {
+        const x = Math.floor((this.baseX + this.vx(this.nuke.tile())) / 2);
+        const y = Math.max(0, this.baseY - 500) + 50;
+        this.separateDst = this.vtile(x, y);
+      }
 
       this.speed = this.calculateDeterministicSpeed(
         this.spawnTile,

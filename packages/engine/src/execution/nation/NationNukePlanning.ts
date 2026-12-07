@@ -4,6 +4,11 @@ import {
   Structures,
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
+import {
+  flightAltitude,
+  flightGroundLength,
+  inSamDome,
+} from "@openfront/engine-lib/game/FlightAltitude";
 import { Game, Player, Unit } from "../../game/Game";
 import { UniversalPathFinding } from "../../pathfinding/PathFinder";
 import { MirvExecution } from "../MIRVExecution";
@@ -188,6 +193,15 @@ export function isTrajectoryInterceptableBySam(
     return false;
   }
 
+  if (game.cubeFaceSize() > 0) {
+    return globeTrajectoryInterceptable(
+      game,
+      player,
+      trajectory,
+      excludedSamIds,
+    );
+  }
+
   const targetRangeSquared = game.config().defaultNukeTargetableRange() ** 2;
 
   let untargetableStart = -1;
@@ -245,6 +259,43 @@ export function isTrajectoryInterceptableBySam(
     }
   }
 
+  return false;
+}
+
+/**
+ * isTrajectoryInterceptableBySam on a globe: a hostile SAM can reach the bomb
+ * where its altitude puts it inside the SAM's dome (see FlightAltitude).
+ */
+function globeTrajectoryInterceptable(
+  game: Game,
+  player: Player,
+  trajectory: TileRef[],
+  excludedSamIds?: Set<number>,
+): boolean {
+  const n = trajectory.length;
+  const d = game.delta(trajectory[0], trajectory[n - 1]);
+  const groundLen = flightGroundLength(d[0], d[1]);
+  const maxRange = game.config().maxSamRange();
+  for (let i = 0; i < n; i++) {
+    const alt = flightAltitude(
+      UnitType.AtomBomb,
+      n > 1 ? i / (n - 1) : 1,
+      groundLen,
+    );
+    if (alt > maxRange) continue;
+    const nearbySams = game.nearbyUnits(
+      trajectory[i],
+      maxRange,
+      UnitType.SAMLauncher,
+    );
+    for (const sam of nearbySams) {
+      const owner = sam.unit.owner();
+      if (owner === player || player.isFriendly(owner)) continue;
+      if (excludedSamIds?.has(sam.unit.id())) continue;
+      const range = game.config().samRange(sam.unit.level());
+      if (inSamDome(sam.distSquared, alt, range)) return true;
+    }
+  }
   return false;
 }
 

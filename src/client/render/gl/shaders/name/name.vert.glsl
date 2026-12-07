@@ -36,6 +36,8 @@ out vec4 vPlayerColor;  // player territory color (rgb) + alpha
 out float vNameShade;     // name fill grayscale shade (0.0 = black)
 flat out float vHighlight; // 1.0 when this player is hovered (white glow)
 
+#include "globe-place"
+
 void main() {
   // 1. Decode instance ID → playerIdx, lineIdx, charPos
   int slotsPerPlayer = LINES * MAX_CHARS_PER_LINE;
@@ -113,7 +115,7 @@ void main() {
   // Zoom-based culling: compute screen-space size and skip if too small.
   // Highlighted (hovered) names bypass the cull so they're always visible.
   // uCamera[0][0] is the x-scale component of the camera matrix
-  float cameraScale = length(vec2(uCamera[0][0], uCamera[1][0]));
+  float cameraScale = mapClipScale(uCamera, vec2(wx, wy));
   float screenSize = nameWorldScale * uBase * cameraScale;
   // Targeted names bypass the cull, boosted to the smallest size that
   // survives it, so a mark set from across the map is still visible.
@@ -172,8 +174,7 @@ void main() {
   vec2 worldPos = vec2(wx, wy + lineOffsetY) + glyphOrigin + aPos * glyphSize;
 
   // 9. Camera transform
-  vec3 clip = uCamera * vec3(worldPos, 1.0);
-  gl_Position = vec4(clip.xy, 0.0, 1.0);
+  gl_Position = mapPlace(uCamera, vec2(wx, wy), worldPos - vec2(wx, wy));
 
   // 10. Fade the whole name plate when the cursor is on top of any part of it
   // so units underneath stay visible. Hit test runs on the CPU (NamePass).

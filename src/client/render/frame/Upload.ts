@@ -34,7 +34,11 @@ export interface FrameUploadTarget {
   updateSpiralRibbons(ribbons: readonly SpiralRibbon[]): void;
   uploadRailroadState(data: Uint8Array): void;
   applyRailroadDust(tileRefs: number[]): void;
-  updateUnits(units: ReadonlyMap<number, UnitState>, gameTick: number): void;
+  updateUnits(
+    units: ReadonlyMap<number, UnitState>,
+    gameTick: number,
+    flightOrigins?: ReadonlyMap<number, number>,
+  ): void;
   updateStructures(units: ReadonlyMap<number, UnitState>): void;
   applyDeadUnits(deadUnits: DeadUnitFx[]): void;
   applyConquestEvents(events: ConquestFx[]): void;
@@ -93,7 +97,7 @@ export function uploadFrameData(
   }
 
   // --- Units + structures ---
-  view.updateUnits(frame.units, frame.tick);
+  view.updateUnits(frame.units, frame.tick, frame.flightOrigins);
   if (frame.structuresDirty) {
     view.updateStructures(frame.units);
   }

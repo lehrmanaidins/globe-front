@@ -17,9 +17,12 @@ import type { UnitState } from "../../types";
 import { UT_SAM_LAUNCHER } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
+import { GROUND_GRID_VERTS, groundGrid } from "../utils/GlobeUniforms";
 import { createProgram } from "../utils/GlUtils";
 import { samRange } from "../utils/NukeTrajectory";
 
+import domeFragSrc from "../shaders/sam-radius/sam-dome.frag.glsl?raw";
+import domeVertSrc from "../shaders/sam-radius/sam-dome.vert.glsl?raw";
 import fragSrc from "../shaders/sam-radius/sam-radius.frag.glsl?raw";
 import vertSrc from "../shaders/sam-radius/sam-radius.vert.glsl?raw";
 
@@ -29,6 +32,8 @@ const TICK_INTERVAL_MS = 100;
 
 // Per-instance: x, y, radius, r, g, b, alpha, arcStart, arcEnd, spin
 const FLOATS_PER_INSTANCE = 10;
+/** Dome instance: x, y, radius, r, g, b, alpha. */
+const DOME_FLOATS = 7;
 
 // Relationship colors
 const COLOR_SELF = [0, 1, 0]; // green
@@ -161,6 +166,15 @@ export class SAMRadiusPass {
   private uOutlineWidth: WebGLUniformLocation;
   private uOutlineSoftness: WebGLUniformLocation;
 
+  // Globe maps: each SAM's reach as a dome over its site.
+  private globe = false;
+  private domeProgram: WebGLProgram;
+  private domeVao: WebGLVertexArrayObject;
+  private domeBuf: DynamicInstanceBuffer;
+  private domeCount = 0;
+  private uDomeTime: WebGLUniformLocation | null;
+  private uDomeAlpha: WebGLUniformLocation | null;
+
   private settings: RenderSettings;
   private instanceCount = 0;
   private visible = false;
@@ -218,11 +232,7 @@ export class SAMRadiusPass {
     // Attribute 0: unit quad [0,1]
     const quadBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]),
-      gl.STATIC_DRAW,
-    );
+    gl.bufferData(gl.ARRAY_BUFFER, groundGrid(), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
@@ -254,6 +264,42 @@ export class SAMRadiusPass {
     gl.vertexAttribDivisor(3, 1);
 
     gl.bindVertexArray(null);
+
+    // --- Domes ---
+    this.domeProgram = createProgram(
+      gl,
+      domeVertSrc,
+      domeFragSrc,
+      "SamRadiusPass.dome",
+    );
+    this.uDomeTime = gl.getUniformLocation(this.domeProgram, "uTime");
+    this.uDomeAlpha = gl.getUniformLocation(this.domeProgram, "uAlpha");
+    this.domeVao = gl.createVertexArray()!;
+    gl.bindVertexArray(this.domeVao);
+    const domeQuad = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, domeQuad);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]),
+      gl.STATIC_DRAW,
+    );
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const domeGlBuf = gl.createBuffer()!;
+    this.domeBuf = new DynamicInstanceBuffer(gl, domeGlBuf, 16, DOME_FLOATS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, domeGlBuf);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, DOME_FLOATS * 4, 0);
+    gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, DOME_FLOATS * 4, 12);
+    gl.vertexAttribDivisor(2, 1);
+    gl.bindVertexArray(null);
+  }
+
+  /** Globe maps also draw each SAM's reach as a dome. */
+  setGlobe(globe: boolean): void {
+    this.globe = globe;
   }
 
   /** Set the local player's ID (from ghost preview ownerID). */
@@ -521,6 +567,7 @@ export class SAMRadiusPass {
     }
 
     this.instanceCount = count;
+    this.uploadDomes(circles);
     if (count > 0) {
       const gl = this.gl;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuf.buffer);
@@ -530,6 +577,48 @@ export class SAMRadiusPass {
         this.instanceBuf.float32,
         0,
         count * FLOATS_PER_INSTANCE,
+      );
+    }
+  }
+
+  /** One dome per SAM site: its widest circle (several layers can share a site). */
+  private uploadDomes(circles: SAMCircle[]): void {
+    if (!this.globe) return;
+    const seen = new Map<number, number>();
+    let count = 0;
+    for (const c of circles) {
+      const key = c.y * this.mapW + c.x;
+      const at = seen.get(key);
+      const data = this.domeBuf.float32;
+      if (at !== undefined) {
+        const off = at * DOME_FLOATS;
+        if (c.radius > data[off + 2]) data[off + 2] = c.radius;
+        if (c.alpha > data[off + 6]) data[off + 6] = c.alpha;
+        continue;
+      }
+      this.domeBuf.ensureCapacity(count + 1);
+      const d = this.domeBuf.float32;
+      const off = count * DOME_FLOATS;
+      d[off + 0] = c.x;
+      d[off + 1] = c.y;
+      d[off + 2] = c.radius;
+      d[off + 3] = c.r;
+      d[off + 4] = c.g;
+      d[off + 5] = c.b;
+      d[off + 6] = c.alpha;
+      seen.set(key, count);
+      count++;
+    }
+    this.domeCount = count;
+    if (count > 0) {
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.domeBuf.buffer);
+      gl.bufferSubData(
+        gl.ARRAY_BUFFER,
+        0,
+        this.domeBuf.float32,
+        0,
+        count * DOME_FLOATS,
       );
     }
   }
@@ -573,13 +662,29 @@ export class SAMRadiusPass {
     gl.uniform1f(this.uOutlineSoftness, s.outlineSoftness);
 
     gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.instanceCount);
+    gl.drawArraysInstanced(
+      gl.TRIANGLES,
+      0,
+      GROUND_GRID_VERTS,
+      this.instanceCount,
+    );
+
+    if (this.globe && this.domeCount > 0) {
+      gl.useProgram(this.domeProgram);
+      gl.uniform1f(this.uDomeTime, time);
+      gl.uniform1f(this.uDomeAlpha, 1.0);
+      gl.bindVertexArray(this.domeVao);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.domeCount);
+    }
   }
 
   dispose(): void {
     const gl = this.gl;
     gl.deleteProgram(this.program);
+    gl.deleteProgram(this.domeProgram);
     this.instanceBuf.dispose();
+    this.domeBuf.dispose();
+    gl.deleteVertexArray(this.domeVao);
     gl.deleteVertexArray(this.vao);
   }
 }

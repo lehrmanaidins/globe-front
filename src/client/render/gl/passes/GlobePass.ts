@@ -94,9 +94,12 @@ export class GlobePass {
     for (let i = 0; i < 6; i++) {
       const f = faces[i];
       this.on[i] = f ? 1 : 0;
-      // Half a target pixel inside the edge, so linear filtering never
-      // reaches past it.
-      this.inset[i] = f ? Math.min(0.5, 0.75 / Math.max(f.zoom, 1e-3)) : 0;
+      // A target pixel and a half inside the edge, so linear filtering never
+      // reaches the void or the unrelated face beyond it in the atlas. A
+      // target pixel is 1/zoom tiles, so zoomed out that is several tiles.
+      this.inset[i] = f
+        ? Math.min(globe.proj.n / 4, 1.5 / Math.max(f.zoom, 1e-3))
+        : 0;
       if (f) this.cams.set(f.cam, i * 9);
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, f ? f.tex : null);

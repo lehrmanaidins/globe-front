@@ -15,6 +15,7 @@
 import type { RenderSettings } from "../RenderSettings";
 import borderComputeFragSrc from "../shaders/border-compute/border-compute.frag.glsl?raw";
 import fullscreenNoUvVertSrc from "../shaders/shared/fullscreen-no-uv.vert.glsl?raw";
+import { type CubeFolds, setFoldUniforms } from "../utils/CubeFolds";
 import {
   createFullscreenQuad,
   createProgram,
@@ -58,6 +59,7 @@ export class BorderComputePass {
 
   /** Incremental per-tile recompute. Used between full recomputes. */
   private scatter!: BorderScatterPass;
+  private folds: CubeFolds | null = null;
 
   constructor(
     gl: WebGL2RenderingContext,
@@ -233,6 +235,13 @@ export class BorderComputePass {
    *   - No-op path: state unchanged.
    * Caller must restore both framebuffer and viewport before subsequent draws.
    */
+  /** Cube-sphere maps: neighbours across folded face edges. */
+  setCubeFolds(folds: CubeFolds | null): void {
+    this.folds = folds;
+    this.scatter.setCubeFolds(folds);
+    this.globalDirty = true;
+  }
+
   draw(): void {
     if (this.globalDirty) {
       this.globalDirty = false;
@@ -247,6 +256,7 @@ export class BorderComputePass {
 
       gl.useProgram(this.program);
       gl.uniform2f(this.uMapSize, this.mapW, this.mapH);
+      setFoldUniforms(gl, this.program, this.folds);
       const isLargeMap = this.mapW * this.mapH > 40_000_000;
       gl.uniform1ui(this.uHighlightOwner, isLargeMap ? 0 : this.highlightOwner);
       gl.uniform1i(this.uHighlightThicken, Math.floor(mo.highlightThicken));

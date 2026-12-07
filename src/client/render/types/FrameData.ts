@@ -76,6 +76,12 @@ export interface FrameData {
   readonly relationsDirty: boolean;
   readonly allianceClusters: ReadonlyMap<number, number>;
   readonly nukeTelegraphs: NukeTelegraphData[];
+  /**
+   * Launch tile of each unit with a motion plan (the first tile of its
+   * path), so a missile's altitude over a globe is known even when its
+   * launch was before this client joined.
+   */
+  readonly flightOrigins?: ReadonlyMap<number, number>;
   readonly attackRings: AttackRingInput[];
   /** True when structures changed this tick (added/removed/level change). */
   readonly structuresDirty: boolean;

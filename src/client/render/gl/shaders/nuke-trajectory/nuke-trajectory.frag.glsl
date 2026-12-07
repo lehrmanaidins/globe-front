@@ -4,6 +4,7 @@ precision highp float;
 in float vT;
 in float vArcDist;
 in float vEdgeDist;
+in float vGlobeVis; // < 0 behind the globe
 
 uniform float uPixelSize;
 uniform float uTUntargetableStart;  // -1 = no zone
@@ -23,6 +24,7 @@ uniform vec3 uInterceptOutlineColor; // outline color (after intercept)
 out vec4 fragColor;
 
 void main() {
+  if (vGlobeVis < 0.0) discard;
   // Zone classification
   bool inUntargetable = uTUntargetableStart >= 0.0
     && vT >= uTUntargetableStart

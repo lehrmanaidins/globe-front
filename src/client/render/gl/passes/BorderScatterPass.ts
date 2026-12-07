@@ -26,11 +26,20 @@ import { TILE_DEFINES } from "../utils/TileCodec";
 
 import borderComputeFragSrc from "../shaders/border-compute/border-compute.frag.glsl?raw";
 import borderScatterVertSrc from "../shaders/border-compute/border-scatter.vert.glsl?raw";
+import { type CubeFolds, setFoldUniforms } from "../utils/CubeFolds";
 
 const FLOATS_PER_PATCH = 2;
 const INITIAL_CAPACITY = 4096;
 
+const FOLD_STEPS = [
+  [0, -1],
+  [0, 1],
+  [-1, 0],
+  [1, 0],
+] as const;
+
 export class BorderScatterPass {
+  private folds: CubeFolds | null = null;
   private gl: WebGL2RenderingContext;
   private mapW: number;
   private mapH: number;
@@ -148,6 +157,16 @@ export class BorderScatterPass {
       this.highlightOwner !== 0 &&
       (prevOwner === this.highlightOwner || newOwner === this.highlightOwner);
 
+    const folds = this.folds;
+    if (folds !== null && folds.onFaceEdge(x, y)) {
+      // Repaint the neighbours across folded edges too: they read this tile.
+      const w = folds.width;
+      for (const [dx, dy] of FOLD_STEPS) {
+        const t = folds.neighbor(x, y, dx, dy);
+        if (t >= 0) this.push(t % w, (t / w) | 0);
+      }
+    }
+
     if (!touchesHighlight) {
       this.push(x, y);
       if (x > 0) this.push(x - 1, y);
@@ -180,6 +199,10 @@ export class BorderScatterPass {
     this.patchCount = 0;
   }
 
+  setCubeFolds(folds: CubeFolds | null): void {
+    this.folds = folds;
+  }
+
   setHighlightOwner(owner: number): void {
     this.highlightOwner = owner;
   }
@@ -208,6 +231,7 @@ export class BorderScatterPass {
 
     gl.useProgram(this.program);
     gl.uniform2f(this.uMapSize, this.mapW, this.mapH);
+    setFoldUniforms(gl, this.program, this.folds);
     gl.uniform1ui(this.uHighlightOwner, this.highlightOwner);
     gl.uniform1i(this.uHighlightThicken, Math.floor(mo.highlightThicken));
 

@@ -35,6 +35,7 @@ import { GLUnavailableError, initGL } from "./initGL";
 import { BarPass } from "./passes/BarPass";
 import { BorderComputePass } from "./passes/BorderComputePass";
 import { BorderStampPass } from "./passes/BorderStampPass";
+import { ContrailPass } from "./passes/ContrailPass";
 import { CoordinateGridPass } from "./passes/CoordinateGridPass";
 import { CrosshairPass } from "./passes/CrosshairPass";
 import { DefenseCoveragePass } from "./passes/DefenseCoveragePass";
@@ -74,7 +75,10 @@ import {
   hexToRgb,
   MAX_TRAIL_COLORS,
 } from "./utils/ColorUtils";
+import { CubeFolds } from "./utils/CubeFolds";
 import { renderDpr } from "./utils/Dpr";
+import { FlightTracker, GlobeTrack } from "./utils/GlobeFlights";
+import { setGlobeUniforms } from "./utils/GlobeUniforms";
 import {
   createTexture2D,
   toScreen,
@@ -223,6 +227,11 @@ export class GPURenderer {
   private readonly selectionBoxEntries: import("./passes/SelectionBoxPass").SelectionEntry[] =
     [];
   private readonly textBoundsScratch = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  private readonly mapBoundsScratch = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  /** Globe maps: missiles in flight, and their contrails. */
+  private flights: FlightTracker | null = null;
+  private contrailPass: ContrailPass | null = null;
+  private readonly peScratch = {} as RenderSettings["passEnabled"];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -415,6 +424,9 @@ export class GPURenderer {
       this.res.tileTex,
       this.settings,
     );
+    if (this.globe) {
+      this.borderPass.setCubeFolds(new CubeFolds(this.globe.proj.n));
+    }
     this.res.borderTex = this.borderPass.getBorderTex();
 
     // --- Defense coverage (needs tileTex) — per-tile "defended by same-owner
@@ -574,6 +586,7 @@ export class GPURenderer {
     // --- SAM radius overlay (dashed green circles during build mode) ---
     this.samRadiusPass = new SAMRadiusPass(gl, mapW, this.settings);
     this.samRadiusPass.setPaletteData(paletteData);
+    this.samRadiusPass.setGlobe(this.globe !== null);
 
     // --- Crosshair (warship placement) ---
     this.crosshairPass = new CrosshairPass(gl);
@@ -610,6 +623,14 @@ export class GPURenderer {
     this.moveIndicatorPass = new MoveIndicatorPass(gl, this.settings);
     this.nukeTrajectoryPass = new NukeTrajectoryPass(gl, this.settings);
     this.nukeTelegraphPass = new NukeTelegraphPass(gl, this.settings);
+    if (this.globe) {
+      // Missiles fly above the globe: altitudes, contrails, 3D aim arc.
+      const track = new GlobeTrack(this.globe.proj);
+      this.flights = new FlightTracker(track);
+      this.unitPass.setFlights(this.flights);
+      this.nukeTrajectoryPass.setGlobe(track);
+      this.contrailPass = new ContrailPass(gl, this.flights);
+    }
 
     // --- Scene capture target (for night composite) ---
     const sceneTex = gl.createTexture()!;
@@ -1018,9 +1039,14 @@ export class GPURenderer {
     this.railroadPass.uploadRailroadState(data);
   }
 
-  updateUnits(units: Map<number, UnitState>, gameTick: number): void {
+  updateUnits(
+    units: Map<number, UnitState>,
+    gameTick: number,
+    flightOrigins?: ReadonlyMap<number, number>,
+  ): void {
     this.lastUnits = units;
     this.frameTick++;
+    this.flights?.update(units, flightOrigins);
     this.unitPass.setFrameTick(this.frameTick);
     this.unitPass.updateUnits(units, gameTick);
     this.samRadiusPass.setTick(gameTick);
@@ -1422,7 +1448,9 @@ export class GPURenderer {
       const target = this.faceTarget(f, cw, ch);
       this.screenRedirect = target.fbo;
       try {
-        this.renderFlatFrame();
+        // Only the surface goes onto the faces; billboards are drawn once
+        // over the globe below, standing upright on it.
+        this.renderFlatFrame(OverlayPhase.Surface);
       } finally {
         this.screenRedirect = null;
       }
@@ -1440,9 +1468,24 @@ export class GPURenderer {
         ocean[2] / 255,
       ]);
     });
+
+    // Labels, icons, units and bars: placed through the globe camera by
+    // mapPlace (shaders/shared/globe-place.glsl). The flat camera gets the
+    // globe's centre and zoom so zoom-dependent sizing matches.
+    this.camera.setCameraState(x, y, z);
+    setGlobeUniforms(gl, globe);
+    try {
+      this.renderOverlays(
+        this.camera.getMatrix(),
+        this.camera.zoom,
+        OverlayPhase.Billboard,
+      );
+    } finally {
+      setGlobeUniforms(gl, null);
+    }
   }
 
-  private renderFlatFrame(): void {
+  private renderFlatFrame(phase = OverlayPhase.All): void {
     const cam = this.camera.getMatrix();
     const zoom = this.camera.zoom;
     const cw = this.canvas.width;
@@ -1462,7 +1505,44 @@ export class GPURenderer {
       toScreen(this.gl, cw, ch, () => this.drawBaseLayer(cam));
     }
 
-    this.renderOverlays(cam, zoom);
+    this.renderOverlays(cam, zoom, phase);
+  }
+
+  /** Pass toggles for the face renders: everything but the billboards. */
+  private surfaceOnly(
+    pe: RenderSettings["passEnabled"],
+  ): RenderSettings["passEnabled"] {
+    const out = Object.assign(this.peScratch, pe);
+    out.structure = false;
+    out.unit = false;
+    out.bar = false;
+    out.name = false;
+    return out;
+  }
+
+  /** Pass toggles for the globe's billboards: labels, icons, units, bars. */
+  private billboardOnly(
+    pe: RenderSettings["passEnabled"],
+  ): RenderSettings["passEnabled"] {
+    const out = Object.assign(this.peScratch, pe);
+    out.borderStamp = false;
+    out.railroad = false;
+    out.falloutBloom = false;
+    out.trail = false;
+    out.fx = false;
+    return out;
+  }
+
+  private wholeMapBounds(): {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  } {
+    const b = this.mapBoundsScratch;
+    b.maxX = this.globe?.proj.mapW ?? 0;
+    b.maxY = this.globe?.proj.mapH ?? 0;
+    return b;
   }
 
   private isLightCompositingActive(): boolean {
@@ -1511,53 +1591,81 @@ export class GPURenderer {
     if (pe.territory) this.territoryPass.draw(cam);
   }
 
-  private renderOverlays(cam: Float32Array, zoom: number): void {
+  private renderOverlays(
+    cam: Float32Array,
+    zoom: number,
+    phase: OverlayPhase,
+  ): void {
     const gl = this.gl;
-    const pe = this.settings.passEnabled;
+    const settingsPe = this.settings.passEnabled;
+    // On a globe the face renders get the surface passes and the screen gets
+    // the billboards; on a flat map one call draws both.
+    const surface = phase !== OverlayPhase.Billboard;
+    const billboard = phase !== OverlayPhase.Surface;
+    const pe = billboard
+      ? surface
+        ? settingsPe
+        : this.billboardOnly(settingsPe)
+      : this.surfaceOnly(settingsPe);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-    this.spawnOverlayPass.draw(cam);
+    if (surface) this.spawnOverlayPass.draw(cam);
     if (pe.borderStamp) this.borderStampPass.draw(cam);
     if (pe.railroad) this.railroadPass.draw(cam, zoom);
     if (pe.unit) this.unitPass.drawGround(cam);
     if (pe.falloutBloom) this.bloomPass.draw(cam, this.frameTick);
-    this.samRadiusPass.draw(cam);
-    this.rangeCirclePass.draw(cam);
-    this.nukeTrajectoryPass.draw(cam);
-    this.crosshairPass.draw(cam);
+    // Drawn over the globe, so face edges never clip them.
+    if (billboard) this.samRadiusPass.draw(cam);
+    if (billboard) this.rangeCirclePass.draw(cam);
+    if (billboard) this.nukeTrajectoryPass.draw(cam);
+    if (billboard) this.crosshairPass.draw(cam);
     if (pe.structure) this.structurePass.draw(cam, zoom);
     if (pe.structure) this.structureLevelPass.draw(cam, zoom);
     // Small-player glow draws after structures so buildings can't hide it.
-    this.smallPlayerGlowPass.draw(cam);
+    if (surface) this.smallPlayerGlowPass.draw(cam);
     if (pe.bar) this.barPass.draw(cam);
-    this.updateSelectionBox();
-    this.selectionBoxPass.draw(cam, this.frameTick);
-    this.moveIndicatorPass.draw(cam, zoom);
-    this.nukeTelegraphPass.draw(cam);
-    if (pe.trail) this.trailPass.draw(cam);
+    if (surface) this.updateSelectionBox();
+    if (surface) this.selectionBoxPass.draw(cam, this.frameTick);
+    if (surface) this.moveIndicatorPass.draw(cam, zoom);
+    if (billboard) this.nukeTelegraphPass.draw(cam);
+    // Over a globe, nukes leave contrails in the air (ContrailPass) instead
+    // of trails along their tiles, which bend where cube faces fold.
+    if (pe.trail && !this.globe) this.trailPass.draw(cam);
     // Spiral vortexes sit above the plain trails, below the missiles that
     // trail them. Skipped in alt view — the strategic overlay stays effects-free.
-    if (!this.altView) this.spiralRibbonPass.draw(cam);
+    if (surface && !this.altView && !this.globe) {
+      this.spiralRibbonPass.draw(cam);
+    }
+    if (billboard && this.contrailPass) {
+      this.contrailPass.draw(this.unitPass.tickAlpha());
+    }
     if (pe.unit) this.unitPass.drawMissiles(cam);
 
-    if (pe.fx) {
+    if (pe.fx && surface) {
       this.fxPass.tick();
       this.fxPass.draw(cam, zoom);
     }
 
     // Grid shows on either trigger; names hide only under alt-view (space
     // hold), not under the persistent M-key gridView toggle.
-    if (this.gridView || this.altView) this.coordinateGridPass.draw(cam, zoom);
+    if (surface && (this.gridView || this.altView))
+      this.coordinateGridPass.draw(cam, zoom);
     if (pe.name && !this.altView)
       this.namePass.draw(cam, this.nightCompositePass.getAmbient());
 
     // World text (attack-troop labels, popups, ghost cost) draws on top of
     // player names so attack callouts aren't hidden behind a centered name.
-    const textBounds = this.camera.getWorldBounds(100, this.textBoundsScratch);
-    this.worldTextPass.tick(zoom, textBounds);
-    this.worldTextPass.draw(cam, zoom);
+    if (billboard) {
+      // The flat camera's bounds mean nothing on a globe: keep every text and
+      // let mapPlace drop the far side.
+      const textBounds = this.globe
+        ? this.wholeMapBounds()
+        : this.camera.getWorldBounds(100, this.textBoundsScratch);
+      this.worldTextPass.tick(zoom, textBounds);
+      this.worldTextPass.draw(cam, zoom);
+    }
 
     gl.disable(gl.BLEND);
   }
@@ -1686,6 +1794,7 @@ export class GPURenderer {
     this.selectionBoxPass.dispose();
     this.moveIndicatorPass.dispose();
     this.nukeTrajectoryPass.dispose();
+    this.contrailPass?.dispose();
     this.nukeTelegraphPass.dispose();
     this.barPass.dispose();
     disposeGPUResources(this.gl, this.res);
@@ -1707,4 +1816,13 @@ export class GPURenderer {
       this.gl.getExtension("WEBGL_lose_context")?.loseContext();
     }
   }
+}
+
+/** Which overlay passes a renderOverlays call draws. */
+const enum OverlayPhase {
+  All,
+  /** Painted onto the map: borders, rails, trails, effects, range rings. */
+  Surface,
+  /** Standing on the map: names, icons, structures, units, bars, text. */
+  Billboard,
 }

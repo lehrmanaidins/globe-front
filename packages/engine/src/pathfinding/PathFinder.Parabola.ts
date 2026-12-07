@@ -43,9 +43,12 @@ export function getParabolaControlPoints(
   const dx = p3.x - p0.x;
   const dy = p3.y - p0.y;
   const distance = Math.sqrt(dx * dx + dy * dy);
-  const maxHeight = distanceBasedHeight
-    ? Math.max(distance / 3, PARABOLA_MIN_HEIGHT)
-    : 0;
+  // On a globe the ground track is straight: the missile's height is its
+  // altitude above the sphere (FlightAltitude), not a sideways bow.
+  const maxHeight =
+    distanceBasedHeight && !globe
+      ? Math.max(distance / 3, PARABOLA_MIN_HEIGHT)
+      : 0;
   const heightMult = directionUp ? -1 : 1;
   const mapHeight = gameMap.height();
 

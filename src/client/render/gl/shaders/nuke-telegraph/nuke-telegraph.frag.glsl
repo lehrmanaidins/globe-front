@@ -15,7 +15,10 @@ uniform vec3 uColorEnemy;
 
 out vec4 fragColor;
 
+in float vGlobeVis;
+
 void main() {
+  if (vGlobeVis < 0.0) discard;
   float strokeWidth = uTelegraphStyle.x;
   float dashLen = uTelegraphStyle.y;
   float gapLen = uTelegraphStyle.z;

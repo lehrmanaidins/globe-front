@@ -59,6 +59,7 @@ import {
   TRAIN_EFFECT_BLOCK,
   WARSHIP_EFFECT_BLOCK,
 } from "../utils/ColorUtils";
+import type { FlightTracker } from "../utils/GlobeFlights";
 import { createProgram, shaderSrc } from "../utils/GlUtils";
 
 const unitAtlasUrl = assetUrl("atlases/unit-atlas.png");
@@ -111,7 +112,8 @@ const TRAIN_FIRST_COL = UNIT_ORDER.indexOf("TrainEngine");
  *   uint8 flickerHash      —  1 byte  (per-instance flicker phase offset)
  *   1 byte padding         — aligns to 4-byte boundary
  */
-const FLOATS_PER_INSTANCE = 4;
+/** x, y, ownerID, (atlasIdx, flags, flickerHash bytes), altitude. */
+const FLOATS_PER_INSTANCE = 5;
 const BYTES_PER_INSTANCE = FLOATS_PER_INSTANCE * 4;
 
 /** Flag values — passed as uint8, received as float in shader via normalized attribute */
@@ -152,7 +154,7 @@ const MISSILE_TYPES: ReadonlySet<string> = new Set([
 /** Values per smoothing segment in the flat `smoothSegs` array:
  *  (instanceIdx, lastX, lastY, x, y). The push site and the read loop must
  *  agree on this width — it's the record size, not a tunable. */
-const SMOOTH_SEG_STRIDE = 5;
+const SMOOTH_SEG_STRIDE = 7;
 
 /** Per-instance flicker phase offset, hashed from the tick position. Computed
  *  CPU-side (not from the shader's instance position) so per-frame position
@@ -190,6 +192,11 @@ function createUnitVao(
   gl.enableVertexAttribArray(2);
   gl.vertexAttribPointer(2, 3, gl.UNSIGNED_BYTE, false, BYTES_PER_INSTANCE, 12);
   gl.vertexAttribDivisor(2, 1);
+
+  // Attribute 3: per-instance altitude (tiles; missiles over a globe)
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 1, gl.FLOAT, false, BYTES_PER_INSTANCE, 16);
+  gl.vertexAttribDivisor(3, 1);
 
   gl.bindVertexArray(null);
   return vao;
@@ -420,6 +427,7 @@ export class UnitPass {
     this.groundBuf.uint8[byteOff + 12] = atlasIdx;
     this.groundBuf.uint8[byteOff + 13] = flags;
     this.groundBuf.uint8[byteOff + 14] = flickerHashByte(x, y);
+    this.groundBuf.float32[off + 4] = 0;
     this.groundCount++;
   }
 
@@ -429,6 +437,7 @@ export class UnitPass {
     ownerID: number,
     atlasIdx: number,
     flags: number,
+    alt = 0,
   ): void {
     this.missileBuf.ensureCapacity(this.missileCount + 1);
     const off = this.missileCount * FLOATS_PER_INSTANCE;
@@ -439,6 +448,7 @@ export class UnitPass {
     this.missileBuf.uint8[byteOff + 12] = atlasIdx;
     this.missileBuf.uint8[byteOff + 13] = flags;
     this.missileBuf.uint8[byteOff + 14] = flickerHashByte(x, y);
+    this.missileBuf.float32[off + 4] = alt;
     this.missileCount++;
   }
 
@@ -454,6 +464,7 @@ export class UnitPass {
     this.groundCount = 0;
     this.missileCount = 0;
     this.smoothSegs.length = 0;
+    this.arcSegs.length = 0;
 
     for (const unit of units.values()) {
       if (!unit.isActive || unit.waitTicks > 0) continue;
@@ -524,16 +535,38 @@ export class UnitPass {
       const x = unit.pos % this.mapW;
       const y = (unit.pos - x) / this.mapW;
 
-      if (isMissile) {
+      if (isMissile && this.flights?.onArc(unit.id)) {
+        // Over a globe: on the flight's great-circle arc, at its altitude.
+        const p = this.flights.place(unit.id, 1);
+        this.arcSegs.push(this.missileCount, unit.id);
+        this.emitMissile(
+          p.x - 0.5,
+          p.y - 0.5,
+          unit.ownerID,
+          atlasIdx,
+          flags,
+          p.alt,
+        );
+      } else if (isMissile) {
+        const alt = this.flights?.altitude(unit, units, 1) ?? 0;
         if (
           SMOOTHED_NUKE_TYPES.has(unit.unitType) &&
           unit.lastPos !== unit.pos
         ) {
           const lx = unit.lastPos % this.mapW;
           const ly = (unit.lastPos - lx) / this.mapW;
-          this.smoothSegs.push(this.missileCount, lx, ly, x, y);
+          // A step over a folded cube edge jumps across the atlas: no
+          // straight line between the two to slide along.
+          const folds =
+            this.flights !== null &&
+            this.flights.track.topo.faceOf(unit.lastPos) !==
+              this.flights.track.topo.faceOf(unit.pos);
+          if (!folds) {
+            const lastAlt = this.flights?.altitude(unit, units, 0) ?? 0;
+            this.smoothSegs.push(this.missileCount, lx, ly, x, y, lastAlt, alt);
+          }
         }
-        this.emitMissile(x, y, unit.ownerID, atlasIdx, flags);
+        this.emitMissile(x, y, unit.ownerID, atlasIdx, flags, alt);
 
         // Shells emit a second instance at lastPos (2-pixel trail effect)
         if (unit.unitType === UT_SHELL && unit.lastPos !== unit.pos) {
@@ -567,6 +600,15 @@ export class UnitPass {
         this.missileCount * FLOATS_PER_INSTANCE,
       );
     }
+  }
+
+  private flights: FlightTracker | null = null;
+  /** Missiles on great-circle arcs: (instance index, unit id) pairs. */
+  private readonly arcSegs: number[] = [];
+
+  /** Globe maps: missiles fly at their altitude (GlobeFlights). */
+  setFlights(flights: FlightTracker): void {
+    this.flights = flights;
   }
 
   setAltView(active: boolean): void {
@@ -648,18 +690,32 @@ export class UnitPass {
 
   /** Lerp smoothed nukes lastPos→pos by wall-clock progress through the
    *  current tick and re-upload the (small) missile instance buffer. */
-  private applyMissileSmoothing(): void {
-    const segs = this.smoothSegs;
-    if (segs.length === 0) return;
-    const alpha = Math.min(
+  /** How far through the current simulation tick the clock is (0..1). */
+  tickAlpha(): number {
+    return Math.min(
       1,
       (performance.now() - this.lastUnitsUpdateMs) / this.tickIntervalMs,
     );
+  }
+
+  private applyMissileSmoothing(): void {
+    const segs = this.smoothSegs;
+    const arcs = this.arcSegs;
+    if (segs.length === 0 && arcs.length === 0) return;
+    const alpha = this.tickAlpha();
     const f32 = this.missileBuf.float32;
+    for (let i = 0; i < arcs.length; i += 2) {
+      const off = arcs[i] * FLOATS_PER_INSTANCE;
+      const p = this.flights!.place(arcs[i + 1], alpha);
+      f32[off + 0] = p.x - 0.5;
+      f32[off + 1] = p.y - 0.5;
+      f32[off + 4] = p.alt;
+    }
     for (let i = 0; i < segs.length; i += SMOOTH_SEG_STRIDE) {
       const off = segs[i] * FLOATS_PER_INSTANCE;
       f32[off + 0] = segs[i + 1] + (segs[i + 3] - segs[i + 1]) * alpha;
       f32[off + 1] = segs[i + 2] + (segs[i + 4] - segs[i + 2]) * alpha;
+      f32[off + 4] = segs[i + 5] + (segs[i + 6] - segs[i + 5]) * alpha;
     }
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.missileBuf.buffer);

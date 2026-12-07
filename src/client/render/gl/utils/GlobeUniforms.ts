@@ -102,3 +102,27 @@ export function setGlobeUniforms(
   gl.bufferSubData(gl.UNIFORM_BUFFER, 0, globeBlockData(globe));
   gl.bindBuffer(gl.UNIFORM_BUFFER, null);
 }
+
+/**
+ * Triangles covering the unit square [0,1]² as a cells × cells grid, for
+ * quads that mapGround drapes over a globe: one big quad's corners alone
+ * would interpolate straight across the curve. On a flat map the extra
+ * vertices are free.
+ */
+export const GROUND_GRID_CELLS = 24;
+export function groundGrid(cells = GROUND_GRID_CELLS): Float32Array {
+  const out = new Float32Array(cells * cells * 12);
+  let k = 0;
+  for (let j = 0; j < cells; j++) {
+    for (let i = 0; i < cells; i++) {
+      const x0 = i / cells;
+      const x1 = (i + 1) / cells;
+      const y0 = j / cells;
+      const y1 = (j + 1) / cells;
+      out.set([x0, y0, x1, y0, x0, y1, x1, y0, x1, y1, x0, y1], k);
+      k += 12;
+    }
+  }
+  return out;
+}
+export const GROUND_GRID_VERTS = GROUND_GRID_CELLS * GROUND_GRID_CELLS * 6;

@@ -8,7 +8,10 @@ uniform vec3 uColor;
 
 out vec4 fragColor;
 
+in float vGlobeVis;
+
 void main() {
+  if (vGlobeVis < 0.0) discard;
   float dist = length(vLocal) * (uRadius + 1.0); // world-space distance from center
   float edge = uRadius;
 

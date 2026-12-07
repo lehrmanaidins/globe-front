@@ -240,8 +240,12 @@ export class MapRenderer {
   uploadRailroadState(data: Uint8Array): void {
     this.renderer?.uploadRailroadState(data);
   }
-  updateUnits(units: Map<number, UnitState>, gameTick: number): void {
-    this.renderer?.updateUnits(units, gameTick);
+  updateUnits(
+    units: Map<number, UnitState>,
+    gameTick: number,
+    flightOrigins?: ReadonlyMap<number, number>,
+  ): void {
+    this.renderer?.updateUnits(units, gameTick, flightOrigins);
   }
   updateNames(
     names: Map<string, NameEntry>,

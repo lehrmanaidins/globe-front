@@ -274,6 +274,12 @@ export interface NukeTrajectoryData {
   tUntargetableEnd: number;
   /** t-value (0..1) of first SAM intercept point. 1.0 = no intercept. */
   tSamIntercept: number;
+  /**
+   * Globe maps: the flight's launch and target tiles and bomb type. The arc
+   * is then drawn in 3D over its straight ground track (see GlobeFlights)
+   * and the Bezier points are unused.
+   */
+  globe?: { src: number; dst: number; type: string };
 }
 
 /**

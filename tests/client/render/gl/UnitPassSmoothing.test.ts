@@ -17,7 +17,8 @@ import {
   UnitPass,
 } from "../../../../src/client/render/gl/passes/UnitPass";
 
-const FLOATS_PER_INSTANCE = 4;
+// x, y, ownerID, packed bytes, altitude
+const FLOATS_PER_INSTANCE = 5;
 const TICK_MS = 100;
 
 interface SmoothingHarness {
@@ -50,6 +51,7 @@ function makeSmoothingHarness(
   Object.assign(pass, {
     gl,
     smoothSegs: segs,
+    arcSegs: [],
     missileCount: instanceCount,
     missileBuf: { float32: f32, buffer: {} },
     lastUnitsUpdateMs: lastUpdateMs,
@@ -70,9 +72,16 @@ afterEach(() => {
 });
 
 describe("UnitPass.applyMissileSmoothing", () => {
+  it("lerps a missile's altitude with its position", () => {
+    // Over a globe: climbing from 10 to 30 tiles, half way through the tick.
+    const h = makeSmoothingHarness([0, 0, 0, 2, 2, 10, 30], 1, 1050, 1000);
+    runSmoothing(h);
+    expect(h.f32[4]).toBeCloseTo(20);
+  });
+
   it("lerps lastPos→pos by wall-clock progress through the tick", () => {
     // instance 2; lastPos (10,20) → pos (30,40); 50ms into a 100ms tick.
-    const h = makeSmoothingHarness([2, 10, 20, 30, 40], 5, 1050, 1000);
+    const h = makeSmoothingHarness([2, 10, 20, 30, 40, 0, 0], 5, 1050, 1000);
     runSmoothing(h);
 
     const off = 2 * FLOATS_PER_INSTANCE;
@@ -81,7 +90,7 @@ describe("UnitPass.applyMissileSmoothing", () => {
   });
 
   it("sits at lastPos at the start of the tick (alpha 0)", () => {
-    const h = makeSmoothingHarness([0, 10, 20, 30, 40], 1, 1000, 1000);
+    const h = makeSmoothingHarness([0, 10, 20, 30, 40, 0, 0], 1, 1000, 1000);
     runSmoothing(h);
     expect(h.f32[0]).toBeCloseTo(10);
     expect(h.f32[1]).toBeCloseTo(20);
@@ -89,14 +98,14 @@ describe("UnitPass.applyMissileSmoothing", () => {
 
   it("clamps alpha to 1 so a stalled tick settles exactly on pos", () => {
     // 200ms elapsed into a 100ms tick → alpha would be 2, clamped to 1.
-    const h = makeSmoothingHarness([0, 10, 20, 30, 40], 1, 1200, 1000);
+    const h = makeSmoothingHarness([0, 10, 20, 30, 40, 0, 0], 1, 1200, 1000);
     runSmoothing(h);
     expect(h.f32[0]).toBeCloseTo(30);
     expect(h.f32[1]).toBeCloseTo(40);
   });
 
   it("writes each segment to its own instance slot and leaves others alone", () => {
-    const h = makeSmoothingHarness([1, 0, 0, 8, 16], 3, 1050, 1000);
+    const h = makeSmoothingHarness([1, 0, 0, 8, 16, 0, 0], 3, 1050, 1000);
     // Mark instance 0's slot; it has no segment and must be untouched.
     h.f32[0] = 111;
     h.f32[1] = 222;
@@ -110,7 +119,7 @@ describe("UnitPass.applyMissileSmoothing", () => {
   });
 
   it("overwrites only x/y, preserving the packed ownerID/atlas/flags floats", () => {
-    const h = makeSmoothingHarness([0, 10, 20, 30, 40], 1, 1050, 1000);
+    const h = makeSmoothingHarness([0, 10, 20, 30, 40, 0, 0], 1, 1050, 1000);
     h.f32[2] = 999; // ownerID slot
     h.f32[3] = 888; // packed atlasIdx/flags/flickerHash slot
     runSmoothing(h);
@@ -120,7 +129,7 @@ describe("UnitPass.applyMissileSmoothing", () => {
 
   it("handles multiple smoothed nukes in one pass", () => {
     const h = makeSmoothingHarness(
-      [0, 0, 0, 10, 10, 2, 100, 100, 200, 200],
+      [0, 0, 0, 10, 10, 0, 0, 2, 100, 100, 200, 200, 0, 0],
       3,
       1050,
       1000,
@@ -133,7 +142,7 @@ describe("UnitPass.applyMissileSmoothing", () => {
   });
 
   it("re-uploads exactly the active missile-instance float range", () => {
-    const h = makeSmoothingHarness([0, 10, 20, 30, 40], 4, 1050, 1000);
+    const h = makeSmoothingHarness([0, 10, 20, 30, 40, 0, 0], 4, 1050, 1000);
     runSmoothing(h);
     expect(h.bufferSubData).toHaveBeenCalledTimes(1);
     const args = h.bufferSubData.mock.calls[0];

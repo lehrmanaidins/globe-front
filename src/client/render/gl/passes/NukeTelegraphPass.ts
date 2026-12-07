@@ -9,6 +9,7 @@
 import type { NukeTelegraphData } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
+import { GROUND_GRID_VERTS, groundGrid } from "../utils/GlobeUniforms";
 import { createProgram } from "../utils/GlUtils";
 
 import fragSrc from "../shaders/nuke-telegraph/nuke-telegraph.frag.glsl?raw";
@@ -61,11 +62,7 @@ export class NukeTelegraphPass {
     // Attribute 0: unit quad [0,1]
     const quadBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]),
-      gl.STATIC_DRAW,
-    );
+    gl.bufferData(gl.ARRAY_BUFFER, groundGrid(), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
@@ -149,7 +146,12 @@ export class NukeTelegraphPass {
     gl.uniform3f(this.uColorEnemy, s.colorR, s.colorG, s.colorB);
 
     gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.instanceCount);
+    gl.drawArraysInstanced(
+      gl.TRIANGLES,
+      0,
+      GROUND_GRID_VERTS,
+      this.instanceCount,
+    );
   }
 
   dispose(): void {

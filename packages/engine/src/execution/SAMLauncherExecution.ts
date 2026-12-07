@@ -1,5 +1,6 @@
 import { TileRef } from "@openfront/engine-api/game/GameMap";
 import { GameType, UnitType } from "@openfront/engine-api/game/GameTypes";
+import { inSamDome } from "@openfront/engine-lib/game/FlightAltitude";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   zInt,
@@ -17,6 +18,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { nukeAltitude } from "./NukeAltitude";
 import { SAMMissileExecution } from "./SAMMissileExecution";
 
 type Target = {
@@ -147,6 +149,7 @@ class SAMTargetingSystem {
 
     const src = trajectory[0];
     const dst = trajectory[trajectory.length - 1];
+    const globe = this.mg.cubeFaceSize() > 0;
 
     for (let i = curIdx; i <= maxIdx; i++) {
       const tile = trajectory[i];
@@ -164,13 +167,16 @@ class SAMTargetingSystem {
       const allowed = this.mg
         .config()
         .dynamicSamRange(this.sam, ticks + nukeTicks);
-      if (
-        distSq <= allowed * allowed &&
-        nukeTicks >= samTicks &&
-        src !== undefined &&
-        dst !== undefined &&
-        this.isTargetableAt(tile, src, dst)
-      ) {
+      // On a globe the SAM reaches the half-ball of its range above it, so
+      // the bomb's altitude there counts; on a flat map, only the stretches
+      // near launch and target are in reach.
+      const inReach = globe
+        ? inSamDome(distSq, nukeAltitude(this.mg, unit, i), allowed)
+        : distSq <= allowed * allowed &&
+          src !== undefined &&
+          dst !== undefined &&
+          this.isTargetableAt(tile, src, dst);
+      if (inReach && nukeTicks >= samTicks) {
         return {
           tick: nukeTicks - samTicks,
           tile: tile,

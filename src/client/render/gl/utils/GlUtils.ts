@@ -100,7 +100,12 @@ export function createProgram(
     expandGlobeInclude(vertSrc),
     `${name} vertex`,
   );
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc, `${name} fragment`);
+  const fs = compileShader(
+    gl,
+    gl.FRAGMENT_SHADER,
+    expandGlobeInclude(fragSrc),
+    `${name} fragment`,
+  );
   const program = gl.createProgram()!;
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);

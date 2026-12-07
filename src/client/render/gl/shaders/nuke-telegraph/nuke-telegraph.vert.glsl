@@ -15,6 +15,10 @@ flat out float vInnerRadius;
 flat out float vOuterRadius;
 flat out float vRelation;
 
+out float vGlobeVis; // < 0 behind the globe
+
+#include "globe-place"
+
 void main() {
   vLocal = aPos * 2.0 - 1.0;
   vInnerRadius = aInstance.z;
@@ -26,6 +30,6 @@ void main() {
   vec2 center = aInstance.xy + 0.5;
   vec2 worldPos = center + vLocal * r;
 
-  vec3 clip = uCamera * vec3(worldPos, 1.0);
-  gl_Position = vec4(clip.xy, 0.0, 1.0);
+  gl_Position = mapGround(uCamera, center, worldPos - (center));
+  vGlobeVis = mapGroundVisibility(center, worldPos - (center));
 }

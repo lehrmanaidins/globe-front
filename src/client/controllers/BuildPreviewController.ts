@@ -22,6 +22,7 @@ import {
 } from "@openfront/engine-lib/execution/NukeAlliance";
 import { EventBus } from "@openfront/shared/EventBus";
 import { Controller } from "../Controller";
+import { CubeProjection } from "../globe/CubeGlobe";
 import {
   ConfirmGhostStructureEvent,
   MouseMoveEvent,
@@ -33,7 +34,9 @@ import {
   ToggleStructureEvent,
 } from "../InputHandler";
 import type { MapRenderer } from "../render/gl";
+import { GlobeTrack } from "../render/gl/utils/GlobeFlights";
 import {
+  buildGlobeNukeTrajectory,
   buildNukeTrajectory,
   type SAMInfo,
 } from "../render/gl/utils/NukeTrajectory";
@@ -440,15 +443,25 @@ export class BuildPreviewController implements Controller {
       return;
     }
     if (!posChanged && traj === this.prevTrajRef) return;
-    const data = buildNukeTrajectory(
-      traj.srcX,
-      traj.srcY,
-      w.x - 0.5,
-      w.y - 0.5,
-      this.game.height(),
-      traj.directionUp,
-      traj.sams,
-    );
+    const data =
+      this.globeTrack() !== null
+        ? buildGlobeNukeTrajectory(
+            this.globeTrack()!,
+            traj.srcX,
+            traj.srcY,
+            w.x - 0.5,
+            w.y - 0.5,
+            traj.sams,
+          )
+        : buildNukeTrajectory(
+            traj.srcX,
+            traj.srcY,
+            w.x - 0.5,
+            w.y - 0.5,
+            this.game.height(),
+            traj.directionUp,
+            traj.sams,
+          );
     const tx = Math.floor(w.x);
     const ty = Math.floor(w.y);
     if (
@@ -459,6 +472,17 @@ export class BuildPreviewController implements Controller {
     }
     this.view.updateNukeTrajectory(data);
     this.prevTrajRef = traj;
+  }
+
+  private track: GlobeTrack | null | undefined;
+
+  /** The globe's track geometry, or null on a flat map. */
+  private globeTrack(): GlobeTrack | null {
+    if (this.track === undefined) {
+      const n = this.game.cubeFaceSize();
+      this.track = n > 0 ? new GlobeTrack(new CubeProjection(n)) : null;
+    }
+    return this.track;
   }
 
   private getTileForCoordinates(x: number, y: number): TileRef | undefined {

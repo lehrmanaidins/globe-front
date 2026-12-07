@@ -10,6 +10,7 @@
 
 import type { GhostPreviewData, RangeWarning } from "../../types";
 import type { RenderSettings } from "../RenderSettings";
+import { GROUND_GRID_VERTS, groundGrid } from "../utils/GlobeUniforms";
 import { createProgram } from "../utils/GlUtils";
 
 import fragSrc from "../shaders/range-circle/range-circle.frag.glsl?raw";
@@ -46,11 +47,7 @@ export class RangeCirclePass {
     gl.bindVertexArray(this.vao);
     const quadBuf = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]),
-      gl.STATIC_DRAW,
-    );
+    gl.bufferData(gl.ARRAY_BUFFER, groundGrid(), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
@@ -100,7 +97,7 @@ export class RangeCirclePass {
     } else {
       gl.uniform3f(this.uColor, 1.0, 1.0, 1.0);
     }
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.drawArrays(gl.TRIANGLES, 0, GROUND_GRID_VERTS);
   }
 
   dispose(): void {

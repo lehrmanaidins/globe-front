@@ -21,7 +21,10 @@ out vec4 fragColor;
 
 const float TWO_PI = 6.2831853;
 
+in float vGlobeVis;
+
 void main() {
+  if (vGlobeVis < 0.0) discard;
   float paddedR = vRadius + 2.0;
   float dist = length(vLocal) * paddedR;
 

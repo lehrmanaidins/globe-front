@@ -35,6 +35,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { nukeAltitude } from "./NukeAltitude";
 
 const SPRITE_RADIUS = 16;
 
@@ -386,6 +387,14 @@ export class NukeExecution implements Execution {
 
   private updateNukeTargetable() {
     if (this.nuke === null || this.nuke.targetTile() === undefined) {
+      return;
+    }
+    if (this.mg.cubeFaceSize() > 0) {
+      // On a globe: reachable while low enough for some SAM's dome.
+      this.nuke.setTargetable(
+        nukeAltitude(this.mg, this.nuke, this.pathFinder.currentIndex()) <=
+          this.mg.config().maxSamRange(),
+      );
       return;
     }
     const targetRangeSquared =
