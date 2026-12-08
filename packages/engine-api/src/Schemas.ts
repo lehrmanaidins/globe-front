@@ -49,7 +49,8 @@ export type Intent =
   | UpdateGameConfigIntent
   | ToggleGameStartTimer
   | SetLobbyScenarioIntent
-  | CrowdControlIntent;
+  | CrowdControlIntent
+  | AimRadarIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
@@ -70,6 +71,7 @@ export type UpgradeStructureIntent = z.infer<
   typeof UpgradeStructureIntentSchema
 >;
 export type MoveWarshipIntent = z.infer<typeof MoveWarshipIntentSchema>;
+export type AimRadarIntent = z.infer<typeof AimRadarIntentSchema>;
 export type QuickChatIntent = z.infer<typeof QuickChatIntentSchema>;
 export type MarkDisconnectedIntent = z.infer<
   typeof MarkDisconnectedIntentSchema
@@ -303,7 +305,6 @@ export const GameConfigSchema = z.compile(
         isNukesDisabled: z.boolean().optional(),
         isSAMsDisabled: z.boolean().optional(),
         isPeaceTime: z.boolean().optional(),
-        isWaterNukes: z.boolean().optional(),
         isDoomsdayClock: z.boolean().optional(),
       })
       .optional(),
@@ -331,7 +332,6 @@ export const GameConfigSchema = z.compile(
     // Like nameReveals but keyed by stable account publicId (for automated hosts
     // that only know publicIds at create_game); resolved to clientID at lookup.
     nameRevealPublicIds: z.string().array().max(200).optional(),
-    waterNukes: z.boolean().nullable().optional(),
     randomSpawn: z.boolean(),
     maxPlayers: zb.uint().optional(),
     // OFM: allowlist of publicIds allowed to join (admin-only, see create_game).
@@ -542,6 +542,13 @@ export const MoveWarshipIntentSchema = z.object({
   tile: zb.uint(),
 });
 
+/** Turn a radar of yours to face `tile` (it is blind while it turns). */
+export const AimRadarIntentSchema = z.object({
+  type: z.literal("aim_radar"),
+  unitId: zb.uint(),
+  tile: zb.uint(),
+});
+
 export const DeleteUnitIntentSchema = z.object({
   type: z.literal("delete_unit"),
   unitId: zb.uint(),
@@ -697,6 +704,7 @@ export const IntentSchema = z.compile(
     ToggleGameStartTimerIntentSchema,
     SetLobbyScenarioIntentSchema,
     CrowdControlIntentSchema,
+    AimRadarIntentSchema,
   ]),
 );
 

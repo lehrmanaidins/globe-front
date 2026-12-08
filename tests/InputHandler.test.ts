@@ -1147,8 +1147,8 @@ describe("InputHandler AutoUpgrade", () => {
     test("Numpad keys work for both steps", () => {
       start();
       press("Numpad7");
-      press("Numpad3");
-      expect(uiState.ghostStructure).toBe(UnitType.MIRV);
+      press("Numpad2");
+      expect(uiState.ghostStructure).toBe(UnitType.RodFromGod);
     });
 
     test("a number past the open list's end opens that category instead", () => {

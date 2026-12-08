@@ -67,7 +67,6 @@ export class WaterManager {
   private _waterGraphDirty: boolean = false;
   private _waterGraphLastRebuildTick: number = 0;
 
-  private _pendingWaterTiles: Set<TileRef> = new Set();
   private _dirtyMiniTiles: Set<TileRef> = new Set();
 
   // Reusable stamp-based distance tracking for magnitude BFS (avoids allocation per nuke)
@@ -111,7 +110,6 @@ export class WaterManager {
       waterGraphVersion: this._waterGraphVersion,
       waterGraphDirty: this._waterGraphDirty,
       waterGraphLastRebuildTick: this._waterGraphLastRebuildTick,
-      pendingWaterTiles: Uint32Array.from(this._pendingWaterTiles),
       dirtyMiniTiles: Uint32Array.from(this._dirtyMiniTiles),
       // Components only diverge from a fresh labeling of the (restored)
       // minimap once water has been added; skip the arrays until then.
@@ -127,14 +125,13 @@ export class WaterManager {
    *
    * The water graph is rebuilt from the restored components rather than
    * stored. While the graph is dirty (up to WATER_GRAPH_REBUILD_INTERVAL
-   * ticks after a water nuke) the live game still routes on the stale graph,
+   * ticks after a terrain edit) the live game still routes on the stale graph,
    * which a restore cannot reproduce.
    */
   restoreSnapshot(s: WaterManagerState): void {
     this._waterGraphVersion = s.waterGraphVersion;
     this._waterGraphDirty = s.waterGraphDirty;
     this._waterGraphLastRebuildTick = s.waterGraphLastRebuildTick;
-    this._pendingWaterTiles = new Set(s.pendingWaterTiles);
     // zTiles checks refs against the full map; these are minimap tiles.
     const miniTiles = this.miniMap.width() * this.miniMap.height();
     if (s.dirtyMiniTiles.some((t) => t >= miniTiles)) {
@@ -155,49 +152,17 @@ export class WaterManager {
     }
   }
 
-  queueTile(tile: TileRef): void {
-    this._pendingWaterTiles.add(tile);
-  }
-
   /**
-   * Flush pending water conversions, run terrain fixup (ocean/magnitude/shoreline/minimap),
-   * and throttled graph rebuild. Returns tiles whose terrain changed (for recording).
+   * The throttled water graph rebuild. Returns tiles whose terrain changed
+   * (for recording): none, as terrain only changes through editTerrain.
    */
   tick(currentTick: number): TileRef[] {
     const changedTiles: TileRef[] = [];
-    let convertedThisTick = false;
-
-    if (this._pendingWaterTiles.size > 0) {
-      const converted: TileRef[] = [];
-      for (const tile of this._pendingWaterTiles) {
-        // Tile may have been conquered between queueing and flushing
-        if (
-          this.map.isLand(tile) &&
-          !this.map.hasOwner(tile) &&
-          !this.map.isImpassable(tile)
-        ) {
-          if (this.map.hasFallout(tile)) {
-            this.map.setFallout(tile, false);
-          }
-          this.map.setWater(tile);
-          converted.push(tile);
-        }
-      }
-      this._pendingWaterTiles.clear();
-      if (converted.length > 0) {
-        convertedThisTick = true;
-        this.finalizeWaterChanges(converted, changedTiles);
-      }
-    }
 
     // Throttled water graph rebuild: at most once every 20 ticks
     if (
       this._waterGraphDirty &&
       !this.disableNavMesh &&
-      // Keep terrain fixup and graph rebuilding out of the same tick. The
-      // graph is already allowed to remain stale between throttled rebuilds,
-      // and a one-tick delay avoids combining both water-nuke CPU spikes.
-      !convertedThisTick &&
       currentTick - this._waterGraphLastRebuildTick >=
         WATER_GRAPH_REBUILD_INTERVAL
     ) {
@@ -553,304 +518,6 @@ export class WaterManager {
     return { stampArr: this._waterStampArr!, distArr: this._waterDistArr };
   }
 
-  private finalizeWaterChanges(
-    convertedTiles: TileRef[],
-    changedTiles: TileRef[],
-  ): void {
-    const converted = new Set<TileRef>(convertedTiles);
-    if (converted.size === 0) return;
-
-    DebugSpan.start("WaterManager:finalizeWaterChanges");
-    const map = this.map;
-    const w = map.width();
-    const totalTiles = w * map.height();
-
-    // Track changed tiles in a set for dedup, drain into output at end
-    const changed = new Set<TileRef>();
-    // All converted tiles definitely changed (they just became water).
-    for (const tile of converted) changed.add(tile);
-
-    // Inline neighbor helper (no allocation, cardinal only)
-    // The map's own neighbours: on a globe they fold over cube edges.
-    const four: TileRef[] = [0, 0, 0, 0];
-    const pushNeighbors = (
-      tile: TileRef,
-      out: TileRef[],
-      start: number,
-    ): number => {
-      const k = map.neighbors4(tile, four);
-      for (let i = 0; i < k; i++) out[start++] = four[i];
-      return start;
-    };
-
-    // Reusable scratch buffer for neighbors.
-    const nb: TileRef[] = new Array(8);
-
-    // ── 1. Propagate ocean bit ─────────────────────────────────────
-    DebugSpan.start("ocean");
-    const oceanQueue: TileRef[] = [];
-    for (const tile of converted) {
-      const end = pushNeighbors(tile, nb, 0);
-      for (let i = 0; i < end; i++) {
-        if (!converted.has(nb[i]) && map.isOcean(nb[i])) {
-          map.setOcean(tile);
-          oceanQueue.push(tile);
-          break;
-        }
-      }
-    }
-    let oHead = 0;
-    while (oHead < oceanQueue.length) {
-      const tile = oceanQueue[oHead++];
-      const end = pushNeighbors(tile, nb, 0);
-      for (let i = 0; i < end; i++) {
-        if (map.isWater(nb[i]) && !map.isOcean(nb[i])) {
-          map.setOcean(nb[i]);
-          changed.add(nb[i]);
-          oceanQueue.push(nb[i]);
-        }
-      }
-    }
-
-    // ── 2. Recompute magnitude via BFS from remaining land outward ─
-    DebugSpan.end("ocean");
-    DebugSpan.start("magnitude");
-    if (!this._waterDistArr || this._waterDistArr.length !== totalTiles) {
-      this._waterDistArr = new Uint16Array(totalTiles);
-      this._waterStampArr = new Uint16Array(totalTiles);
-      this._waterStamp = 0;
-    }
-    // Magnitude BFS: recompute ceil(manhattan_dist_to_nearest_coast / 2)
-    // for tiles affected by the nuke.
-    //
-    // Converted tiles are first grouped into spatially separate craters so
-    // that simultaneous distant nukes (barrages, MIRVs) each get a small
-    // local BFS instead of one bounding box spanning most of the map.
-    const groups = this.computeCraterGroups(converted, w, MAX_MAG_DIST);
-    for (const g of groups) {
-      this.recomputeMagnitudesInBox(
-        map,
-        g,
-        this._waterStampArr!,
-        this._waterDistArr,
-        this.bumpFullMapStamp(),
-        true, // impassable terrain is void, not coastline
-        changed,
-      );
-    }
-
-    DebugSpan.end("magnitude");
-    DebugSpan.start("shoreline");
-    // ── 3. Fix shoreline bits ──────────────────────────────────────
-    // Only converted tiles changed terrain type (land→water), so only
-    // they and their 2-ring neighborhood can have shoreline bit changes.
-    // Dedup via the reusable stamp array (cheaper than a Set for large
-    // craters).
-    const shoreStamp = this.bumpFullMapStamp();
-    const shoreStampArr = this._waterStampArr!;
-    const tilesToCheck: TileRef[] = [];
-    const pushToCheck = (tile: TileRef): void => {
-      if (shoreStampArr[tile] !== shoreStamp) {
-        shoreStampArr[tile] = shoreStamp;
-        tilesToCheck.push(tile);
-      }
-    };
-    for (const tile of converted) {
-      pushToCheck(tile);
-      const end = pushNeighbors(tile, nb, 0);
-      for (let i = 0; i < end; i++) {
-        pushToCheck(nb[i]);
-        const end2 = pushNeighbors(nb[i], nb, end);
-        for (let j = end; j < end2; j++) {
-          pushToCheck(nb[j]);
-        }
-      }
-    }
-    for (const tile of tilesToCheck) {
-      // Impassable tiles never get shoreline — they render as the map
-      // background, so no sand/water outline should appear around them.
-      if (map.isImpassable(tile)) {
-        if (map.isShoreline(tile)) {
-          map.clearShorelineBit(tile);
-          changed.add(tile);
-        }
-        continue;
-      }
-      const tileIsLand = map.isLand(tile);
-      let hasOpposite = false;
-      const end = pushNeighbors(tile, nb, 0);
-      for (let i = 0; i < end; i++) {
-        // Impassable neighbors don't create shorelines (void, not coast).
-        if (map.isImpassable(nb[i])) continue;
-        if (map.isLand(nb[i]) !== tileIsLand) {
-          hasOpposite = true;
-          break;
-        }
-      }
-      const oldShoreline = map.isShoreline(tile);
-      if (hasOpposite) {
-        if (!oldShoreline) {
-          map.setShorelineBit(tile);
-          changed.add(tile);
-        }
-      } else {
-        if (oldShoreline) {
-          map.clearShorelineBit(tile);
-          changed.add(tile);
-        }
-      }
-    }
-
-    // ── 4. Update minimap terrain ──────────────────────────────────
-    DebugSpan.end("shoreline");
-    DebugSpan.start("minimap");
-    const miniTilesToCheck = new Set<TileRef>();
-    const convertedMiniTiles = new Set<TileRef>();
-    for (const tile of converted) {
-      const miniX = Math.floor(map.x(tile) / 2);
-      const miniY = Math.floor(map.y(tile) / 2);
-      if (this.miniMap.isValidCoord(miniX, miniY)) {
-        miniTilesToCheck.add(this.miniMap.ref(miniX, miniY));
-      }
-    }
-    for (const miniTile of miniTilesToCheck) {
-      if (!this.miniMap.isLand(miniTile)) continue;
-      const fx = this.miniMap.x(miniTile) * 2;
-      const fy = this.miniMap.y(miniTile) * 2;
-      let isWater = false;
-      for (let dy = 0; dy < 2; dy++) {
-        for (let dx = 0; dx < 2; dx++) {
-          if (
-            map.isValidCoord(fx + dx, fy + dy) &&
-            map.isWater(map.ref(fx + dx, fy + dy))
-          ) {
-            isWater = true;
-            break;
-          }
-        }
-        if (isWater) break;
-      }
-      if (isWater) {
-        this.miniMap.setWater(miniTile);
-        convertedMiniTiles.add(miniTile);
-      }
-    }
-
-    DebugSpan.end("minimap");
-    DebugSpan.start("miniMagnitude");
-    // ── 4b. Fix minimap ocean + magnitude for converted tiles ────
-    // setWater() zeros the terrain byte (magnitude = 0, ocean = 0).
-    // This makes the pathfinder treat nuked water as "too close to
-    // shore" (3× cost penalty via getMagnitudePenalty) and prevents
-    // LOS smoothing through the crater.  Propagate ocean bits from
-    // existing neighbours and recompute minimap magnitudes via BFS
-    // from all coastlines (including the new crater edges).
-    if (convertedMiniTiles.size > 0) {
-      const miniW = this.miniMap.width();
-      const miniH = this.miniMap.height();
-
-      // Allocation-free cardinal-neighbor helper for all minimap BFSes.
-      // Writes up to 4 neighbors into `out` and returns the count.
-      const pushMiniNeighbors = (tile: TileRef, out: TileRef[]): number => {
-        const x = tile % miniW;
-        const y = (tile - x) / miniW;
-        let count = 0;
-        if (y > 0) out[count++] = (tile - miniW) as TileRef;
-        if (y < miniH - 1) out[count++] = (tile + miniW) as TileRef;
-        if (x > 0) out[count++] = (tile - 1) as TileRef;
-        if (x < miniW - 1) out[count++] = (tile + 1) as TileRef;
-        return count;
-      };
-
-      const miniNb: TileRef[] = new Array(4);
-
-      // 4b-i. Propagate ocean bit to converted minimap tiles.
-      // Uses BFS so that chains of converted tiles that connect to
-      // the ocean all get marked, even if only the first tile in the
-      // chain touches existing ocean.
-      const miniOceanQueue: TileRef[] = [];
-      for (const mt of convertedMiniTiles) {
-        const nc = pushMiniNeighbors(mt, miniNb);
-        let nearOcean = false;
-        for (let i = 0; i < nc; i++) {
-          if (this.miniMap.isOcean(miniNb[i])) {
-            nearOcean = true;
-            break;
-          }
-        }
-        if (nearOcean) {
-          this.miniMap.setOcean(mt);
-          miniOceanQueue.push(mt);
-        }
-      }
-      let moHead = 0;
-      while (moHead < miniOceanQueue.length) {
-        const tile = miniOceanQueue[moHead++];
-        const nc = pushMiniNeighbors(tile, miniNb);
-        for (let i = 0; i < nc; i++) {
-          const n = miniNb[i];
-          if (this.miniMap.isWater(n) && !this.miniMap.isOcean(n)) {
-            this.miniMap.setOcean(n);
-            miniOceanQueue.push(n);
-          }
-        }
-      }
-
-      // 4b-ii. Recompute minimap magnitude via BFS from coastlines.
-      //
-      // The previous approach (sampling full-map magnitudes) was wrong:
-      // existing minimap water tiles at the edge of the crater retain
-      // stale pre-computed magnitudes from the terrain file.  When a
-      // nuke creates a new coastline nearby, these tiles should have
-      // LOWER magnitude (closer to the new coast).  Only a BFS on the
-      // minimap can correctly recompute them.
-      //
-      // Mirrors the full-map magnitude BFS (step 2) but runs on the
-      // minimap.  Uses separate stamp/dist arrays to avoid conflicts.
-      // Note: unlike the full map, ANY land tile counts as coastline.
-      const miniTotal = miniW * miniH;
-      if (!this._miniDistArr || this._miniDistArr.length !== miniTotal) {
-        this._miniDistArr = new Uint16Array(miniTotal);
-        this._miniStampArr = new Uint16Array(miniTotal);
-        this._miniStamp = 0;
-      }
-      const miniGroups = this.computeCraterGroups(
-        convertedMiniTiles,
-        miniW,
-        MAX_MAG_DIST,
-      );
-      for (const g of miniGroups) {
-        this.recomputeMagnitudesInBox(
-          this.miniMap,
-          g,
-          this._miniStampArr!,
-          this._miniDistArr,
-          this.bumpMiniStamp(),
-          false,
-          null,
-        );
-      }
-    }
-
-    DebugSpan.end("miniMagnitude");
-
-    // ── 5. Mark water graph dirty (rebuilt lazily, throttled) ─────
-    if (convertedMiniTiles.size > 0) {
-      // Fold the new water tiles into the persistent component labeling
-      this._miniWaterCC?.addWaterTiles(convertedMiniTiles);
-      this._waterGraphDirty = true;
-      for (const mt of convertedMiniTiles) {
-        this._dirtyMiniTiles.add(mt);
-      }
-    }
-    DebugSpan.end("WaterManager:finalizeWaterChanges");
-
-    // Drain changed set into output array
-    for (const tile of changed) {
-      changedTiles.push(tile);
-    }
-  }
-
   private bumpFullMapStamp(): number {
     this._waterStamp++;
     if (this._waterStamp >= 0xffff) {
@@ -1194,12 +861,11 @@ function touchesImpassable(
 
 export const WaterManagerSnapshot = snapshotType({
   name: "WaterManager",
-  version: 1,
+  version: 2,
   schema: z.object({
     waterGraphVersion: zInt(),
     waterGraphDirty: z.boolean(),
     waterGraphLastRebuildTick: zInt(),
-    pendingWaterTiles: zTiles(),
     dirtyMiniTiles: zTiles(),
     components: z
       .object({
@@ -1212,6 +878,10 @@ export const WaterManagerSnapshot = snapshotType({
       })
       .nullable(),
   }),
+  migrations: {
+    // Version 1 queued water nukes' tiles; they were removed.
+    1: ({ pendingWaterTiles: _, ...d }) => d,
+  },
 });
 export type WaterManagerState = z.infer<typeof WaterManagerSnapshot.schema>;
 

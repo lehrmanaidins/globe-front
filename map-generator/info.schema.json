@@ -82,7 +82,6 @@
           "isNukesDisabled",
           "isSAMsDisabled",
           "isPeaceTime",
-          "isWaterNukes",
           "isDoomsdayClock"
         ]
       }
@@ -91,7 +90,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^(isRandomSpawn|isCompact|isCrowded|isHardNations|startingGold1M|startingGold5M|startingGold25M|goldMultiplier|isAlliancesDisabled|isNukesDisabled|isSAMsDisabled|isPeaceTime|isWaterNukes|isDoomsdayClock)(:(100|[1-9][0-9]?))?$",
+        "pattern": "^(isRandomSpawn|isCompact|isCrowded|isHardNations|startingGold1M|startingGold5M|startingGold25M|goldMultiplier|isAlliancesDisabled|isNukesDisabled|isSAMsDisabled|isPeaceTime|isDoomsdayClock)(:(100|[1-9][0-9]?))?$",
         "description": "A modifier key, or \"key:percentage\" for a roll chance."
       }
     },

@@ -361,10 +361,10 @@ describe("NukeExecution", () => {
     expect(game.drainNukeImpacts()).toHaveLength(0);
   });
 
-  test("drainNukeImpacts returns queued tiles for water nukes", async () => {
+  test("drainNukeImpacts returns every tile in the blast", async () => {
     const waterGame = await setup(
       "big_plains",
-      { infiniteGold: true, instantBuild: true, waterNukes: true },
+      { infiniteGold: true, instantBuild: true },
       [new PlayerInfo("player", PlayerType.Human, "client_id1", "player_id")],
     );
     (waterGame.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({

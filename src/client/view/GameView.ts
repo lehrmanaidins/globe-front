@@ -3,6 +3,7 @@ import {
   Cell,
   formatPlayerDisplayName,
   GameUpdates,
+  Nukes,
   PlayerID,
   PlayerType,
   Team,
@@ -497,9 +498,11 @@ export class GameView implements GameLike {
   }
 
   /**
-   * Takes the hidden units (nukes) the local player can't see out of the
-   * renderer's unit map, and puts them back once a radar of theirs (or of a
-   * friend's) covers them. Spectators and replays see everything.
+   * Takes the hidden units (nukes, planes, submarines, satellites, rods) the
+   * local player can't see out of the renderer's unit map, and puts them
+   * back once their side's sensors find them (Detection.sensorsFind). A
+   * nuke, once found, stays shown for the rest of its flight even after it
+   * leaves every radar's cone. Spectators and replays see everything.
    */
   private applyRadarVisibility(gu: GameUpdateViewData): void {
     const me = this._myPlayer;
@@ -515,7 +518,11 @@ export class GameView implements GameLike {
         me !== null &&
         !seesAll &&
         unit.isActive() &&
+        !unit._seenByMe &&
         !unitVisibleTo(this, unit, ranges!, friendlyViews, me);
+      if (!hidden && unit.isActive() && Nukes.has(unit.type())) {
+        unit._seenByMe = true;
+      }
       if (hidden === unit._hiddenFromMe) continue;
       unit._hiddenFromMe = hidden;
       if (hidden) {

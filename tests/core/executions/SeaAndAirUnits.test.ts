@@ -453,6 +453,11 @@ describe("air units", () => {
     const { game, a, b, ap, bp } = await airGame();
     const sam = b.buildUnit(UnitType.SAMLauncher, game.ref(4, 9), {});
     game.addExecution(new SAMLauncherExecution(b, null, sam));
+    // Its side's radar, facing the incoming flights, cues it.
+    b.buildUnit(UnitType.Radar, game.ref(4, 11), {}).aimRadar(
+      game.ref(4, 3),
+      0,
+    );
     game.addExecution(new TradePlaneExecution(a, ap, bp));
     game.addExecution(
       new AirStrikeExecution(a, UnitType.Bomber, game.ref(5, 14)),

@@ -90,8 +90,9 @@ export class SAMMissileExecution implements Execution {
       this.active = false;
       return;
     }
-    // Aircraft don't fly a known trajectory: chase where the target is now.
-    if (aircraft) this.targetTile = this.target.tile();
+    // No pre-aimed meeting point: chase where the target is now. A target
+    // that lands or reaches orbit first gets away.
+    this.targetTile = this.target.tile();
     for (let i = 0; i < this.speed; i++) {
       const result = this.pathFinder.next(
         this.SAMMissile.tile(),

@@ -124,8 +124,12 @@ export interface UnitState {
   samUpgradeStartRange: number | null;
   samUpgradeTargetLevel: number | null;
   samUpgradeDuration: number | null;
-  /** SAM launchers: the owner's radars feeding it (range factor). */
-  radarLinks: number;
+  /** Height above the surface (nukes, planes, satellites, rods). */
+  altitude: number;
+  /** Radars: the tile they face; null until aimed. */
+  radarAim: number | null;
+  /** Radars: blind while turning, until this tick. */
+  radarTurnUntil: number;
   /** Hidden units (submarines) given away by firing, seen by everyone. */
   revealed: boolean;
   /** Rods from god coming down out of orbit onto their target. */
@@ -259,6 +263,28 @@ export interface GhostPreviewData {
   rangeRadius: number;
   /** What nuking here would do to your alliances (colors the range circle). */
   rangeWarning: RangeWarning;
+  /**
+   * Radars: the tile it would face (outward from your land), drawn as the
+   * cone it covers (SamNetworkController) in place of the range circle;
+   * null otherwise.
+   */
+  radarAim?: number | null;
+}
+
+/**
+ * One piece of a SAM network's reach, drawn on a globe: a SAM's dome lifted
+ * off the horizon (aim null) or a radar's 60° cone. Shapes of one group are
+ * drawn unioned, as one volume.
+ */
+export interface SamCoverShape {
+  group: number;
+  /** Colours the group (self / ally / enemy, or the owner's colour). */
+  ownerID: number;
+  pos: number;
+  range: number;
+  /** A radar's aim tile; null for a SAM. */
+  aim: number | null;
+  alpha: number;
 }
 
 /**

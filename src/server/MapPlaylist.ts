@@ -79,7 +79,6 @@ type ModifierKey =
   | "isNukesDisabled"
   | "isSAMsDisabled"
   | "isPeaceTime"
-  | "isWaterNukes"
   | "isDoomsdayClock";
 
 // Each entry represents one "ticket" in the pool. More tickets = higher chance of selection.
@@ -97,7 +96,6 @@ const SPECIAL_MODIFIER_POOL: ModifierKey[] = [
   ...Array<ModifierKey>(1).fill("isNukesDisabled"),
   ...Array<ModifierKey>(1).fill("isSAMsDisabled"),
   ...Array<ModifierKey>(1).fill("isPeaceTime"),
-  ...Array<ModifierKey>(4).fill("isWaterNukes"),
   ...Array<ModifierKey>(4).fill("isDoomsdayClock"),
 ];
 
@@ -118,7 +116,6 @@ const MUTUALLY_EXCLUSIVE_MODIFIERS: [ModifierKey, ModifierKey][] = [
   ["startingGold25M", "startingGold1M"],
   ["isHardNations", "startingGold25M"],
   ["isNukesDisabled", "isSAMsDisabled"],
-  ["isNukesDisabled", "isWaterNukes"],
 ];
 
 // Special games roll ffa/team per-game (see getSpecialConfig), so their
@@ -308,7 +305,7 @@ export class MapPlaylist {
           appliedForced.add(key);
           excludedModifiers.push(key);
           // Also exclude mutually-exclusive counterpart(s) so the random pool
-          // can't roll a conflicting modifier (e.g. isNukesDisabled vs isWaterNukes).
+          // can't roll a conflicting modifier (e.g. isNukesDisabled vs isSAMsDisabled).
           for (const [a, b] of MUTUALLY_EXCLUSIVE_MODIFIERS) {
             if (key === a && !excludedModifiers.includes(b))
               excludedModifiers.push(b);
@@ -342,7 +339,6 @@ export class MapPlaylist {
       isNukesDisabled,
       isSAMsDisabled,
       isPeaceTime,
-      isWaterNukes,
       isDoomsdayClock,
     } = poolResult;
 
@@ -359,7 +355,6 @@ export class MapPlaylist {
     if (appliedForced.has("isNukesDisabled")) isNukesDisabled = true;
     if (appliedForced.has("isSAMsDisabled")) isSAMsDisabled = true;
     if (appliedForced.has("isPeaceTime")) isPeaceTime = true;
-    if (appliedForced.has("isWaterNukes")) isWaterNukes = true;
     if (appliedForced.has("isDoomsdayClock")) isDoomsdayClock = true;
 
     // Crowded modifier: if the map's biggest player count (first number of mapPlayerCounts) is 60 or lower (small maps),
@@ -381,7 +376,6 @@ export class MapPlaylist {
           !isNukesDisabled &&
           !isSAMsDisabled &&
           !isPeaceTime &&
-          !isWaterNukes &&
           !isDoomsdayClock
         ) {
           excludedModifiers.push("isCrowded");
@@ -398,7 +392,6 @@ export class MapPlaylist {
             isNukesDisabled,
             isSAMsDisabled,
             isPeaceTime,
-            isWaterNukes,
             isDoomsdayClock,
           } = fallback);
           ({ isHardNations } = fallback);
@@ -466,7 +459,6 @@ export class MapPlaylist {
         isNukesDisabled,
         isSAMsDisabled,
         isPeaceTime,
-        isWaterNukes,
         isDoomsdayClock,
       },
       // Rolled into the rotation: enable the anti-stall clock at a speed picked
@@ -500,7 +492,6 @@ export class MapPlaylist {
         peaceTimeDuration ??
         this.getSpawnImmunityDuration(playerTeams, startingGold),
       disabledUnits,
-      waterNukes: isWaterNukes ? true : undefined,
       disableClanTags: mode === GameMode.FFA ? true : undefined,
     } satisfies GameConfig;
   }
@@ -755,7 +746,6 @@ export class MapPlaylist {
       isNukesDisabled: selected.has("isNukesDisabled") || undefined,
       isSAMsDisabled: selected.has("isSAMsDisabled") || undefined,
       isPeaceTime: selected.has("isPeaceTime") || undefined,
-      isWaterNukes: selected.has("isWaterNukes") || undefined,
       isDoomsdayClock: selected.has("isDoomsdayClock") || undefined,
     };
   }

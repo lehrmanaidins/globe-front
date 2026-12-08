@@ -168,11 +168,6 @@ export function notableLobbySettings(
       label: translateText("public_game_modifier.disable_alliances_label"),
       value: renderDuration(c.customAllianceDuration * 60),
     });
-  if (c.waterNukes)
-    items.push({
-      label: translateText("game_settings.water_nukes"),
-      value: enabled,
-    });
   if (c.doomsdayClock?.enabled)
     items.push({
       label: translateText("game_settings.doomsday_clock"),

@@ -247,6 +247,10 @@ describe("CrowdControlExecution", () => {
     const before = player.numTilesOwned();
     const sam = player.buildUnit(UnitType.SAMLauncher, game.ref(10, 10), {});
     game.addExecution(structureExecution(sam));
+    // A radar of theirs facing north, where the strike comes from, cues it.
+    player
+      .buildUnit(UnitType.Radar, game.ref(10, 40), {})
+      .aimRadar(game.ref(10, 0), 0);
     executeTicks(game, 1);
     run("nuke_strike");
     executeTicks(game, 200);

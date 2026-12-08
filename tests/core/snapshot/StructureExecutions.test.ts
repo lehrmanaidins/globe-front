@@ -131,6 +131,11 @@ describe("structure and missile execution snapshots", () => {
     conquerRect(game, b, 60, 60, 140, 140);
     a.buildUnit(UnitType.MissileSilo, game.ref(10, 10), {});
     const sam = b.buildUnit(UnitType.SAMLauncher, game.ref(90, 90), {});
+    // b's radar, facing a's silo, cues its SAMs (SamDispatch).
+    b.buildUnit(UnitType.Radar, game.ref(80, 80), {}).aimRadar(
+      game.ref(10, 10),
+      0,
+    );
     game.addExecution(
       new SAMLauncherExecution(b, null, sam),
       // Built by the execution itself on its first tick.
@@ -141,14 +146,14 @@ describe("structure and missile execution snapshots", () => {
       new NukeExecution(UnitType.AtomBomb, a, game.ref(95, 88)),
       new NukeExecution(UnitType.HydrogenBomb, a, game.ref(118, 118)),
     );
-    // Nukes climbing: interceptions are scheduled but not yet due.
+    // Nukes climbing, not yet seen.
     executeTicks(game, 5);
     await expectSnapshotRoundTrip(game, BIG, 1);
     let ticks = 0;
     while (b.units(UnitType.SAMMissile).length === 0 && ticks++ < 300) {
       game.executeNextTick();
     }
-    // A missile in flight, more nukes cached in the targeting system.
+    // A missile in flight, chasing its nuke.
     expect(b.units(UnitType.SAMMissile).length).toBeGreaterThan(0);
     await expectSnapshotRoundTrip(game, BIG, 60);
   });

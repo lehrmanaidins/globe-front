@@ -207,10 +207,6 @@ describe("ScenarioDocumentSchema", () => {
       (s) => (s.config.disabledUnits = [UnitType.City]),
       /City is disabled/,
     );
-    rejects(
-      (s) => (s.structures[1].type = UnitType.DefensePost),
-      /Defense Post has no levels/,
-    );
   });
 });
 

@@ -275,6 +275,9 @@ const DEFENSE_POST_SAMPLE_ATTEMPTS = 150;
 // Reusable neighbor buffer for hot loops; the simulation is single-threaded.
 const NEIGHBOR_SCRATCH: TileRef[] = [0, 0, 0, 0];
 
+/** How close a nation keeps a radar to each of its SAMs. */
+const NATION_RADAR_NEAR_SAM = 40;
+
 export class NationStructureBehavior implements NukeFund {
   private placement: NationStructurePlacement;
   private lastStructureTick: number | null = null;
@@ -1182,16 +1185,16 @@ export class NationStructureBehavior implements NukeFund {
   }
 
   /**
-   * Builds a radar next to one of our SAMs that no radar of ours (finished
-   * or not) extends yet. Our own SAM-cover planning counts each SAM at its
-   * plain range, so the radar is extra reach on top.
+   * Builds a radar next to one of our SAMs that has no radar of ours
+   * (finished or not) close by: a radar in a SAM's reach links to it and
+   * lets it fire at whatever the radar sees.
    */
   private buildRadarForSam(): boolean {
     const config = this.game.config();
     if (config.isUnitDisabled(UnitType.Radar)) return false;
     if (this.player.unitsOwned(UnitType.SAMLauncher) === 0) return false;
     const sams = this.player.units(UnitType.SAMLauncher);
-    const link = config.radarLinkRange();
+    const link = NATION_RADAR_NEAR_SAM;
     const radars = this.player.units(UnitType.Radar);
     const blind = sams.filter(
       (sam) =>
@@ -1231,7 +1234,7 @@ export class NationStructureBehavior implements NukeFund {
     if (uncovered.length === 0) return false;
     const tile = this.placement.samTileNear(
       uncovered.map((u) => u.tile()),
-      this.game.config().samRange(1),
+      this.game.config().nationSamThreatRadius(),
     );
     if (tile === null) return false;
     this.game.addExecution(
@@ -1341,7 +1344,7 @@ export class NationStructureBehavior implements NukeFund {
     return sams.some(
       (sam) =>
         game.euclideanDistSquared(tile, sam.tile()) <=
-        config.samRange(sam.level()) ** 2,
+        config.nationSamThreatRadius() ** 2,
     );
   }
 
@@ -1356,7 +1359,7 @@ export class NationStructureBehavior implements NukeFund {
     for (const sam of this.player.units(UnitType.SAMLauncher)) {
       if (sam.level() >= belowLevel) continue;
       if (!this.player.canUpgradeUnit(sam)) continue;
-      const rangeSquared = config.samRange(sam.level()) ** 2;
+      const rangeSquared = config.nationSamThreatRadius() ** 2;
       let levels = 0;
       for (const unit of protectable) {
         if (
@@ -1433,7 +1436,7 @@ export class NationStructureBehavior implements NukeFund {
 
       // Check if protected by any SAM, using per-SAM level-based range
       for (const sam of samLaunchers) {
-        const samRange = game.config().samRange(sam.level());
+        const samRange = game.config().nationSamThreatRadius();
         const samRangeSquared = samRange * samRange;
         const distSquared = game.euclideanDistSquared(
           structure.tile(),

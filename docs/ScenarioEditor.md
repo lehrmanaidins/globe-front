@@ -122,7 +122,7 @@ The stored form is JSON (`src/client/scenario/ScenarioDocument.ts`):
   and a tile that stops being water loses its warship.
 - `config` is `difficulty`, `donateGold`, `donateTroops`, `infiniteGold`,
   `infiniteTroops`, `instantBuild`, and optionally `disabledUnits`,
-  `maxTimerValue`, `goldMultiplier`, `customAllianceDuration`, `waterNukes`,
+  `maxTimerValue`, `goldMultiplier`, `customAllianceDuration`,
   `doomsdayClock` and `overtime`. The rest of `GameConfig` is fixed for a
   scenario (free-for-all, normal size, its own map and nations, no bots) or
   set per nation.
@@ -272,7 +272,7 @@ undo step. The list is hidden when the settings turn alliances off.
 
 The Settings button in the bar opens a panel with the document's game
 settings: difficulty, instant build, infinite gold and troops, donating
-gold and troops, water nukes, the doomsday clock and its speed, the max
+gold and troops, the doomsday clock and its speed, the max
 timer, the gold multiplier, the alliance duration (0 turns alliances off),
 overtime and the disabled units. Each change is one `set_config` edit and
 one undo step. The editing engine keeps its own settings, which disable
@@ -324,12 +324,11 @@ Terrain is edited in the engine. The author's brush decides three things per
 tile: water, land at an elevation, or impassable. Everything else in the
 terrain byte, and the downscaled map, is derived by the engine.
 
-The engine already does most of this for water nukes.
-`WaterManager.finalizeWaterChanges` takes a set of tiles that just became
-water and repairs the shoreline bits, water depth, ocean bit and 2x minimap
-around them, then marks the water graph for a rebuild. The shoreline and
-depth passes recompute from the current terrain, so they are correct for any
-edit. Three parts assume land only ever becomes water and need generalising:
+This grew out of the repair water nukes (since removed) ran on the tiles
+they sank: shoreline bits, water depth, ocean bit and 2x minimap, then a
+water graph rebuild. The shoreline and depth passes recompute from the
+current terrain, so they are correct for any edit. Three parts assumed land
+only ever becomes water and had to be generalised:
 
 - the ocean bit is only ever added,
 - the minimap only ever turns land into water,

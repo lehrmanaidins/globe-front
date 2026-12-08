@@ -9,20 +9,21 @@ import { GameID } from "@openfront/engine-api/Schemas";
 import {
   detectionRanges,
   HiddenUnits,
-  radarCovers,
+  inLiftedDome,
+  outwardAim,
+  radarFaces,
+  radarSees,
   unitVisibleTo,
 } from "@openfront/engine-lib/game/Detection";
+import { inSamDome } from "@openfront/engine-lib/game/FlightAltitude";
 import {
   packUnitUpdates,
   unpackUnitUpdates,
 } from "@openfront/engine-lib/game/PackedUnitUpdates";
-import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
-import {
-  countRadarLinks,
-  SAMLauncherExecution,
-} from "@openfront/engine/execution/SAMLauncherExecution";
+import { RadarExecution } from "@openfront/engine/execution/RadarExecution";
 import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
-import { Game, Player } from "@openfront/engine/game/Game";
+import { AimRadarExecution } from "@openfront/engine/execution/UnitOrderExecutions";
+import { Game, Player, Unit } from "@openfront/engine/game/Game";
 import { setup } from "../../util/Setup";
 import { constructionExecution, executeTicks } from "../../util/utils";
 
@@ -42,26 +43,27 @@ function addPlayer(id: string, x: number, y: number): Player {
   return game.player(id);
 }
 
-function buildSam(x: number, y: number) {
-  const sam = defender.buildUnit(UnitType.SAMLauncher, game.ref(x, y), {});
-  game.addExecution(new SAMLauncherExecution(defender, null, sam));
-  return sam;
+/** A finished radar of `owner`'s at (x, y), facing the tile at (ax, ay). */
+function buildRadar(
+  owner: Player,
+  x: number,
+  y: number,
+  ax: number,
+  ay: number,
+): Unit {
+  const radar = owner.buildUnit(UnitType.Radar, game.ref(x, y), {});
+  radar.aimRadar(game.ref(ax, ay), 0);
+  return radar;
 }
 
-/**
- * An atom bomb from far away at (x, 1). TestConfig gives every SAM a plain
- * range of 20, so one aimed 25 tiles from a SAM at (1, 1) lands out of its
- * plain reach but inside the 30 one radar gives it.
- */
-function launchAt(x: number): NukeExecution {
-  const exec = new NukeExecution(
-    UnitType.AtomBomb,
-    attacker,
-    game.ref(x, 1),
-    game.ref(60, 60),
-  );
-  game.addExecution(exec);
-  return exec;
+/** An enemy atom bomb at (x, y), `alt` tiles up. */
+function nukeAt(x: number, y: number, alt: number): Unit {
+  const nuke = attacker.buildUnit(UnitType.AtomBomb, game.ref(x, y), {
+    targetTile: game.ref(x + 2, y),
+    trajectory: [game.ref(x, y), game.ref(x + 2, y)],
+  });
+  nuke.setAltitude(alt);
+  return nuke;
 }
 
 // Structures stand only on their owner's land: the defender's spawn holds
@@ -79,121 +81,135 @@ describe("Radar", () => {
     constructionExecution(game, attacker, 60, 60, UnitType.MissileSilo);
   });
 
-  describe("range from radars", () => {
-    test("none keeps the plain range; each radar adds half what the last did", () => {
+  describe("reach", () => {
+    test("each level adds half what the last did, up to the farthest reach", () => {
       const config = game.config();
-      expect([0, 1, 2, 3, 4, 5].map((k) => config.samRadarPct(k))).toEqual([
-        100, 150, 175, 188, 194, 197,
+      expect([1, 2, 3, 4, 5].map((l) => config.radarRange(l))).toEqual([
+        150, 225, 262.5, 282, 291,
       ]);
-      expect(config.samRadarPct(40)).toBe(200);
-      expect(config.samRangeWithRadars(3, 0)).toBe(config.samRange(3));
-      expect(config.samRangeWithRadars(3, 2)).toBe(config.samRange(3) * 1.75);
-      // The farthest reach still bounds every SAM's range.
-      expect(config.samRangeWithRadars(1000, 1000)).toBeLessThanOrEqual(
-        config.maxSamRange(),
+      expect(config.radarRange(40)).toBe(config.maxRadarRange());
+      expect(config.maxRadarRange()).toBe(300);
+    });
+
+    test("the dome is lifted off the horizon", () => {
+      const from = game.ref(0, 50);
+      const at = game.ref(100, 50);
+      // 100 tiles out, it must be 10 up (slope 0.1).
+      expect(inLiftedDome(game, from, at, 9, 150, 0.1)).toBe(false);
+      expect(inLiftedDome(game, from, at, 11, 150, 0.1)).toBe(true);
+      // And within the range as the crow flies.
+      expect(inLiftedDome(game, from, at, 120, 150, 0.1)).toBe(false);
+      // The SAM dome takes the same lift.
+      expect(inSamDome(100 * 100, 9, 150, 0.1)).toBe(false);
+      expect(inSamDome(100 * 100, 11, 150, 0.1)).toBe(true);
+      expect(inSamDome(100 * 100, 9, 150)).toBe(true);
+    });
+
+    test("a radar sees a 60° cone: 30° either side of its aim", () => {
+      const r = game.ref(50, 50);
+      const east = game.ref(60, 50);
+      expect(radarFaces(game, r, east, game.ref(90, 50))).toBe(true);
+      // 14° off.
+      expect(radarFaces(game, r, east, game.ref(90, 60))).toBe(true);
+      // 29.7° and 30.3° off.
+      expect(radarFaces(game, r, east, game.ref(87, 71))).toBe(true);
+      expect(radarFaces(game, r, east, game.ref(86, 71))).toBe(false);
+      expect(radarFaces(game, r, east, game.ref(50, 90))).toBe(false);
+      expect(radarFaces(game, r, east, game.ref(20, 50))).toBe(false);
+    });
+  });
+
+  describe("aim", () => {
+    test("a new radar faces away from its owner's land", () => {
+      const radar = defender.buildUnit(UnitType.Radar, game.ref(1, 1), {});
+      game.addExecution(new RadarExecution(radar));
+      executeTicks(game, 2);
+      const aim = radar.radarAim();
+      expect(aim).toBeDefined();
+      expect(aim).toBe(outwardAim(game, defender.smallID(), radar.tile()));
+      // Its land lies to the south-east: it doesn't look over it.
+      expect(radarFaces(game, radar.tile(), aim!, game.ref(10, 10))).toBe(
+        false,
       );
     });
 
-    test("a SAM counts only its owner's finished radars within link range", () => {
-      const sam = buildSam(1, 1);
-      const link = game.config().radarLinkRange();
-      defender.buildUnit(UnitType.Radar, game.ref(5, 5), {});
-      defender.buildUnit(UnitType.Radar, game.ref(1 + link + 5, 1), {});
-      attacker.buildUnit(UnitType.Radar, game.ref(3, 1), {});
-      const building = defender.buildUnit(UnitType.Radar, game.ref(1, 6), {});
-      building.setUnderConstruction(true);
-      expect(countRadarLinks(game, sam)).toBe(1);
-
-      building.setUnderConstruction(false);
-      expect(countRadarLinks(game, sam)).toBe(2);
+    test("with no land of its owner's around, it faces north", () => {
+      const t = game.ref(150, 150);
+      expect(outwardAim(game, defender.smallID(), t)).toBe(game.ref(150, 140));
     });
 
-    test("the launcher picks up its radar count and extends its range", () => {
-      const sam = buildSam(1, 1);
-      executeTicks(game, 10);
-      expect(sam.radarLinks()).toBe(0);
-      expect(game.config().dynamicSamRange(sam, game.ticks())).toBe(
-        game.config().samRange(1),
-      );
+    test("re-aimed, it is blind while it turns", () => {
+      const radar = buildRadar(defender, 1, 1, 11, 1);
+      const nuke = nukeAt(20, 5, 30);
+      const ranges = detectionRanges(game.config());
+      expect(radarSees(game, radar, nuke.tile(), 30, ranges)).toBe(true);
 
-      defender.buildUnit(UnitType.Radar, game.ref(2, 2), {});
-      defender.buildUnit(UnitType.Radar, game.ref(1, 3), {});
-      executeTicks(game, 10);
-      expect(sam.radarLinks()).toBe(2);
-      expect(game.config().dynamicSamRange(sam, game.ticks())).toBe(
-        game.config().samRange(1) * 1.75,
+      // Turned a little, still toward the nuke.
+      game.addExecution(
+        new AimRadarExecution(defender, radar.id(), game.ref(11, 3)),
       );
-    });
-
-    test("a radar link change reaches the client in the unit update", () => {
-      const sam = buildSam(1, 1);
       executeTicks(game, 1);
-      defender.buildUnit(UnitType.Radar, game.ref(2, 2), {});
-      const updates = executeTicksCollecting(10);
-      const mine = updates.filter((u) => u.id === sam.id());
+      expect(radar.radarAim()).toBe(game.ref(11, 3));
+      expect(radar.radarTurnUntil()).toBeGreaterThan(game.ticks());
+      expect(radarSees(game, radar, nuke.tile(), 30, ranges)).toBe(false);
+
+      executeTicks(game, game.config().radarTurnTicks());
+      expect(radarSees(game, radar, nuke.tile(), 30, ranges)).toBe(true);
+    });
+
+    test("only its owner can turn it", () => {
+      const radar = buildRadar(defender, 1, 1, 11, 1);
+      game.addExecution(
+        new AimRadarExecution(attacker, radar.id(), game.ref(1, 11)),
+      );
+      executeTicks(game, 1);
+      expect(radar.radarAim()).toBe(game.ref(11, 1));
+      expect(radar.radarTurnUntil()).toBe(0);
+    });
+
+    test("its aim and turn reach the client in the unit update", () => {
+      const radar = buildRadar(defender, 1, 1, 11, 1);
+      executeTicks(game, 1);
+      game.addExecution(
+        new AimRadarExecution(defender, radar.id(), game.ref(1, 11)),
+      );
+      const updates = executeTicksCollecting(2);
+      const mine = updates.filter((u) => u.id === radar.id());
       const last = mine[mine.length - 1];
-      expect(last?.radarLinks).toBe(1);
+      expect(last?.radarAim).toBe(game.ref(1, 11));
       const packed = packUnitUpdates([last!]);
       const [round] = unpackUnitUpdates(
         packed.packedUnitUpdates,
         packed.packedMissileTimers,
       );
-      expect(round.radarLinks).toBe(1);
-    });
-  });
-
-  describe("interception", () => {
-    test("a SAM without a radar still shoots down a nuke in its plain range", () => {
-      const sam = buildSam(1, 1);
-      executeTicks(game, 10);
-      launchAt(3);
-      executeTicks(game, 40);
-      expect(sam.isInCooldown()).toBe(true);
-      expect(attacker.units(UnitType.AtomBomb)).toHaveLength(0);
-    });
-
-    test("a nuke past its plain range gets through", () => {
-      const sam = buildSam(1, 1);
-      executeTicks(game, 10);
-      const nuke = launchAt(26);
-      executeTicks(game, 2);
-      expect(attacker.units(UnitType.AtomBomb)).toHaveLength(1);
-      executeTicks(game, 40);
-      expect(nuke.isActive()).toBe(false);
-      expect(sam.isInCooldown()).toBe(false);
-    });
-
-    test("a radar next to the SAM extends its reach to that nuke", () => {
-      const sam = buildSam(1, 1);
-      defender.buildUnit(UnitType.Radar, game.ref(2, 2), {});
-      executeTicks(game, 10);
-      expect(sam.radarLinks()).toBe(1);
-      launchAt(26);
-      executeTicks(game, 40);
-      expect(sam.isInCooldown()).toBe(true);
-      expect(attacker.units(UnitType.AtomBomb)).toHaveLength(0);
+      expect(round.radarAim).toBe(game.ref(1, 11));
+      expect(round.radarTurnUntil).toBe(last!.radarTurnUntil);
     });
   });
 
   describe("detection", () => {
-    test("nukes are hidden units; structures are not", () => {
-      expect(HiddenUnits.has(UnitType.AtomBomb)).toBe(true);
-      expect(HiddenUnits.has(UnitType.HydrogenBomb)).toBe(true);
-      expect(HiddenUnits.has(UnitType.MIRV)).toBe(true);
-      expect(HiddenUnits.has(UnitType.MIRVWarhead)).toBe(true);
+    test("nukes, subs and craft in orbit are hidden; structures not", () => {
+      for (const t of [
+        UnitType.AtomBomb,
+        UnitType.HydrogenBomb,
+        UnitType.MIRV,
+        UnitType.MIRVWarhead,
+        UnitType.Submarine,
+        UnitType.Satellite,
+        UnitType.RodFromGod,
+      ]) {
+        expect(HiddenUnits.has(t)).toBe(true);
+      }
       expect(HiddenUnits.has(UnitType.SAMLauncher)).toBe(false);
     });
 
-    test("an enemy nuke shows only under the viewer's radar", () => {
+    test("an enemy nuke shows under the viewer's radar, facing it", () => {
       const range = detectionRanges(game.config());
-      const nuke = attacker.buildUnit(UnitType.AtomBomb, game.ref(10, 10), {
-        targetTile: game.ref(12, 10),
-        trajectory: [game.ref(10, 10), game.ref(12, 10)],
-      });
+      const nuke = nukeAt(30, 30, 30);
       expect(unitVisibleTo(game, nuke, range, friendly, attacker)).toBe(true);
       expect(unitVisibleTo(game, nuke, range, friendly, defender)).toBe(false);
 
-      const radar = defender.buildUnit(UnitType.Radar, game.ref(2, 2), {});
+      const radar = buildRadar(defender, 2, 2, 12, 12);
       expect(unitVisibleTo(game, nuke, range, friendly, defender)).toBe(true);
       // Someone else's radar shows them nothing.
       expect(unitVisibleTo(game, nuke, range, friendly, bystander)).toBe(false);
@@ -202,28 +218,30 @@ describe("Radar", () => {
       expect(unitVisibleTo(game, nuke, range, friendly, defender)).toBe(false);
     });
 
+    test("an air unit over the viewer's own land is seen", () => {
+      const range = detectionRanges(game.config());
+      const nuke = nukeAt(1, 1, 30);
+      expect(game.owner(game.ref(1, 1))).toBe(defender);
+      expect(unitVisibleTo(game, nuke, range, friendly, defender)).toBe(true);
+      expect(unitVisibleTo(game, nuke, range, friendly, bystander)).toBe(false);
+    });
+
+    test("a craft in orbit shows only to a radar, even over the viewer's land", () => {
+      const range = detectionRanges(game.config());
+      const sat = attacker.buildUnit(UnitType.Satellite, game.ref(1, 1), {});
+      sat.setAltitude(game.config().orbitAltitude());
+      expect(unitVisibleTo(game, sat, range, friendly, defender)).toBe(false);
+      buildRadar(defender, 2, 2, 0, 0);
+      expect(unitVisibleTo(game, sat, range, friendly, defender)).toBe(true);
+    });
+
     test("an ally's radar covers for you", () => {
       const range = detectionRanges(game.config());
-      bystander.buildUnit(UnitType.Radar, game.ref(20, 10), {});
-      const nuke = attacker.buildUnit(UnitType.AtomBomb, game.ref(10, 10), {
-        targetTile: game.ref(12, 10),
-        trajectory: [game.ref(10, 10), game.ref(12, 10)],
-      });
+      buildRadar(bystander, 120, 2, 120, 12);
+      const nuke = nukeAt(120, 40, 30);
       expect(unitVisibleTo(game, nuke, range, friendly, defender)).toBe(false);
       defender.createAllianceRequest(bystander)?.accept();
       expect(unitVisibleTo(game, nuke, range, friendly, defender)).toBe(true);
-    });
-
-    test("radar cover ends at the detection range", () => {
-      const range = game.config().radarDetectionRange();
-      defender.buildUnit(UnitType.Radar, game.ref(1, 1), {});
-      const mine = (p: PlayerLike) => p.smallID() === defender.smallID();
-      expect(radarCovers(game, game.ref(1 + range - 1, 1), range, mine)).toBe(
-        true,
-      );
-      expect(radarCovers(game, game.ref(1 + range + 5, 1), range, mine)).toBe(
-        false,
-      );
     });
   });
 

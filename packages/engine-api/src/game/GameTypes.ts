@@ -179,7 +179,6 @@ export interface PublicGameModifiers {
   isNukesDisabled?: boolean;
   isSAMsDisabled?: boolean;
   isPeaceTime?: boolean;
-  isWaterNukes?: boolean;
   isDoomsdayClock?: boolean;
 }
 

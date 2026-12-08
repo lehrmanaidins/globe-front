@@ -239,7 +239,7 @@ export function isTrajectoryInterceptableBySam(
     const tile = trajectory[i];
     const nearbySams = game.nearbyUnits(
       tile,
-      game.config().maxSamRange(),
+      game.config().nationSamThreatRadius(),
       UnitType.SAMLauncher,
     );
 
@@ -255,7 +255,7 @@ export function isTrajectoryInterceptableBySam(
       const rangeSquared =
         game
           .config()
-          .samRangeWithRadars(sam.unit.level(), sam.unit.radarLinks()) ** 2;
+          .nationSamThreatRadius() ** 2;
       if (sam.distSquared <= rangeSquared) {
         return true;
       }
@@ -278,7 +278,7 @@ function globeTrajectoryInterceptable(
   const n = trajectory.length;
   const d = game.delta(trajectory[0], trajectory[n - 1]);
   const groundLen = flightGroundLength(d[0], d[1]);
-  const maxRange = game.config().maxSamRange();
+  const maxRange = game.config().nationSamThreatRadius();
   for (let i = 0; i < n; i++) {
     const alt = flightAltitude(
       UnitType.AtomBomb,
@@ -297,7 +297,7 @@ function globeTrajectoryInterceptable(
       if (excludedSamIds?.has(sam.unit.id())) continue;
       const range = game
         .config()
-        .samRangeWithRadars(sam.unit.level(), sam.unit.radarLinks());
+        .nationSamThreatRadius();
       if (inSamDome(sam.distSquared, alt, range)) return true;
     }
   }
@@ -545,7 +545,7 @@ export function findEnemySamsCoveringTile(
 ): Unit[] {
   const nearbySams = game.nearbyUnits(
     tile,
-    game.config().maxSamRange(),
+    game.config().nationSamThreatRadius(),
     UnitType.SAMLauncher,
   );
 
@@ -557,7 +557,7 @@ export function findEnemySamsCoveringTile(
     }
     const range = game
       .config()
-      .samRangeWithRadars(sam.unit.level(), sam.unit.radarLinks());
+      .nationSamThreatRadius();
     if (sam.distSquared <= range * range) {
       result.push(sam.unit);
     }
@@ -616,7 +616,7 @@ export function siloToUpgradeForSalvo(
     for (const sam of ourSams) {
       const range = game
         .config()
-        .samRangeWithRadars(sam.level(), sam.radarLinks());
+        .nationSamThreatRadius();
       const distSquared = game.euclideanDistSquared(silo.tile(), sam.tile());
       if (distSquared <= range * range) {
         protection += sam.level();

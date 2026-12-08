@@ -244,12 +244,6 @@ export function getActiveModifiers(
       badgeKey: "public_game_modifier.peace_time",
     });
   }
-  if (modifiers.isWaterNukes) {
-    result.push({
-      labelKey: "game_settings.water_nukes",
-      badgeKey: "public_game_modifier.water_nukes",
-    });
-  }
   if (modifiers.isDoomsdayClock) {
     const info: ModifierInfo = {
       labelKey: "game_settings.doomsday_clock",

@@ -7,9 +7,7 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
-import { atan2 } from "@openfront/engine-lib/DetMath";
 import { listNukeBreakAlliance } from "@openfront/engine-lib/execution/NukeAlliance";
-import { TileSet } from "@openfront/engine-lib/game/TileSet";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   zInt,
@@ -19,7 +17,7 @@ import {
   zTile,
 } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { z } from "zod";
-import { Execution, Game, isUnit, Player, Unit } from "../game/Game";
+import { Execution, Game, Player, Unit } from "../game/Game";
 import { UniversalPathFinding } from "../pathfinding/PathFinder";
 import { ParabolaUniversalPathFinder } from "../pathfinding/PathFinder.Parabola";
 import { PathStatus } from "../pathfinding/types";
@@ -87,61 +85,14 @@ export class NukeExecution implements Execution {
     const inner2 = magnitude.inner * magnitude.inner;
     const outer2 = magnitude.outer * magnitude.outer;
 
-    if (this.mg.config().waterNukes()) {
-      // Smooth irregular boundary for water nukes.
-      // Generate random radii at angular samples, then smooth them so the
-      // boundary undulates gently instead of creating spiky flower shapes.
-      // This avoids scattered land pixels that players would have to boat
-      // to individually in order to reclaim.
-      const NUM_SAMPLES = 16;
-      const radiiSq: number[] = new Array(NUM_SAMPLES);
-      for (let i = 0; i < NUM_SAMPLES; i++) {
-        radiiSq[i] = rand.nextFloat(inner2, outer2);
-      }
-      // Smooth the ring: 1 light pass (60% original, 20% each neighbour)
-      const prev = [...radiiSq];
-      for (let i = 0; i < NUM_SAMPLES; i++) {
-        const l = (i - 1 + NUM_SAMPLES) % NUM_SAMPLES;
-        const r = (i + 1) % NUM_SAMPLES;
-        radiiSq[i] = prev[i] * 0.6 + prev[l] * 0.2 + prev[r] * 0.2;
-      }
-
-      const outer = magnitude.outer;
-
-      // Offsets from the target, row by row: off a flat map's edge offset
-      // is -1; on a globe it folds over cube edges (a tile two offsets fold
-      // onto near a cube corner is added once).
-      const result = new TileSet();
-      for (let dy = -outer; dy <= outer; dy++) {
-        for (let dx = -outer; dx <= outer; dx++) {
-          const tile = this.mg.offset(this.dst, dx, dy);
-          if (tile < 0) continue;
-          const d2 = dx * dx + dy * dy;
-          if (d2 > outer2) continue;
-          if (d2 > inner2) {
-            const angle = atan2(dy, dx) + Math.PI; // [0, 2π]
-            const t = (angle / (2 * Math.PI)) * NUM_SAMPLES;
-            const i0 = Math.floor(t) % NUM_SAMPLES;
-            const i1 = (i0 + 1) % NUM_SAMPLES;
-            const frac = t - Math.floor(t);
-            const threshold = radiiSq[i0] * (1 - frac) + radiiSq[i1] * frac;
-            if (d2 > threshold) continue;
-          }
-          if (this.mg.isImpassable(tile)) continue;
-          result.add(tile);
-        }
-      }
-      this.tilesToDestroyCache = result;
-    } else {
-      this.tilesToDestroyCache = this.mg.bfs(this.dst, (_, n: TileRef) => {
-        const d2 = this.mg?.euclideanDistSquared(this.dst, n) ?? 0;
-        return (
-          d2 <= outer2 &&
-          (d2 <= inner2 || rand.chance(2)) &&
-          !this.mg.isImpassable(n)
-        );
-      });
-    }
+    this.tilesToDestroyCache = this.mg.bfs(this.dst, (_, n: TileRef) => {
+      const d2 = this.mg?.euclideanDistSquared(this.dst, n) ?? 0;
+      return (
+        d2 <= outer2 &&
+        (d2 <= inner2 || rand.chance(2)) &&
+        !this.mg.isImpassable(n)
+      );
+    });
     return this.tilesToDestroyCache;
   }
 
@@ -298,25 +249,16 @@ export class NukeExecution implements Execution {
 
     if (result.status === PathStatus.COMPLETE) {
       // move it afterward for visual effect
+      this.nuke.setAltitude(0);
       this.nuke.move(result.node);
-
-      // Check for very close SAM missiles that are targeting this.
-      // The SAM logic should be the main source of truth, since missiles can skip pixels
-      // and be affected by execution order
-      const shouldBeDestroyed =
-        this.mg.nearbyUnits(
-          this.dst,
-          this.mg.config().defaultSamMissileSpeed(),
-          UnitType.SAMMissile,
-          ({ unit }) => {
-            if (!isUnit(unit) || unit.owner() === this.nuke?.owner())
-              return false;
-            return unit.targetUnit()?.id() === this.nuke?.id();
-          },
-        ).length >= 1;
-      if (!shouldBeDestroyed) this.detonate();
+      // A SAM missile still chasing it was too late.
+      this.detonate();
     } else if (result.status === PathStatus.NEXT) {
       this.updateNukeTargetable();
+      // Its height on its arc there, for radars and SAMs (sent with the move).
+      this.nuke.setAltitude(
+        nukeAltitude(this.mg, this.nuke, this.pathFinder.currentIndex()),
+      );
       this.nuke.move(result.node);
       // Update index so SAM can interpolate future position
       this.nuke.setTrajectoryIndex(this.pathFinder.currentIndex());
@@ -391,11 +333,8 @@ export class NukeExecution implements Execution {
       return;
     }
     if (this.mg.cubeFaceSize() > 0) {
-      // On a globe: reachable while low enough for some SAM's dome.
-      this.nuke.setTargetable(
-        nukeAltitude(this.mg, this.nuke, this.pathFinder.currentIndex()) <=
-          this.mg.config().maxSamRange(),
-      );
+      // On a globe SAMs fire at whatever a radar sees, at any height.
+      this.nuke.setTargetable(true);
       return;
     }
     const targetRangeSquared =
@@ -426,10 +365,8 @@ export class NukeExecution implements Execution {
         tilesPerPlayers.set(owner, (tilesPerPlayers.get(owner) ?? 0) + 1);
       }
 
-      // Queue land tiles for batched water conversion
-      if (mg.isLand(tile)) {
-        mg.queueWaterConversion(tile);
-      }
+      // Land left behind is irradiated.
+      if (mg.isLand(tile)) mg.setFallout(tile, true);
 
       // Record every tile in the blast radius for nukeable layer destruction.
       mg.queueNukeImpact(tile);

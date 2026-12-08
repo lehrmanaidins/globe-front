@@ -54,9 +54,23 @@ export function flightGroundLength(dx: number, dy: number): number {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/** Whether a missile at altitude `alt` over ground distance² `distSq` from a SAM is inside its range. */
-export function inSamDome(distSq: number, alt: number, range: number): boolean {
-  return distSq + alt * alt <= range * range;
+/**
+ * Whether a missile at altitude `alt` over ground distance² `distSq` from a
+ * SAM is inside its range: within `range` of it, and at least `slope` (height
+ * / ground distance) above its horizon. The dome is lifted off the ground,
+ * so a missile flying low far out passes under it.
+ */
+export function inSamDome(
+  distSq: number,
+  alt: number,
+  range: number,
+  slope = 0,
+): boolean {
+  return (
+    distSq + alt * alt <= range * range &&
+    alt >= 0 &&
+    alt * alt >= slope * slope * distSq
+  );
 }
 
 /** Furthest a MIRV releases its warheads from their target area, in tiles. */

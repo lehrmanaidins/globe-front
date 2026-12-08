@@ -288,4 +288,31 @@ describe("Shell Random Damage", () => {
 
     expect(damage1).toBe(damage2);
   });
+
+  test("any two shells sink a submarine, whatever the veterancy", () => {
+    const sub = player2.buildUnit(UnitType.Submarine, game.ref(coastX + 5, 10), {
+      patrolTile: game.ref(coastX + 5, 10),
+    });
+    const warship = player1.buildUnit(UnitType.Warship, game.ref(coastX, 10), {
+      patrolTile: game.ref(coastX, 10),
+    });
+    const fire = () => {
+      const shell = new ShellExecution(
+        game.ref(coastX, 10),
+        player1,
+        warship,
+        sub,
+      );
+      game.addExecution(shell);
+      for (let i = 0; i < 50 && shell.isActive(); i++) game.executeNextTick();
+    };
+
+    fire();
+    expect(sub.isActive()).toBe(true);
+    expect(sub.health()).toBe(
+      (game.config().unitInfo(UnitType.Submarine).maxHealth ?? 0) / 2,
+    );
+    fire();
+    expect(sub.isActive()).toBe(false);
+  });
 });

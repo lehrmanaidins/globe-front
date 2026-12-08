@@ -2,7 +2,7 @@
 precision highp float;
 precision highp usampler2D;
 
-// Writes 1.0 into the coverage texture for every tile within `uRange` of the
+// Writes 1.0 into the coverage texture for every tile within `vRange` of the
 // post being stamped AND owned by that post's owner. The texture is cleared to
 // 0 first, so a tile no post touches stays 0. Overlapping circles from the same
 // owner compose as a boolean union (1.0 over 1.0 is still 1.0 — no blending);
@@ -14,7 +14,6 @@ precision highp usampler2D;
 
 uniform usampler2D uTileTex;  // R16UI — tile state per cell
 uniform vec2 uMapSize;
-uniform float uRange;
 // Globe only: face size (tiles), tiles per radian, and each face's atlas cell
 // and centre / atlas-right / atlas-down axes.
 uniform float uFaceSize;
@@ -28,6 +27,7 @@ flat in vec2 vPostCenter;
 flat in float vOwner;
 flat in vec3 vPostDir;
 flat in int vFace;
+flat in float vRange;
 
 out vec4 fragColor;
 
@@ -41,7 +41,7 @@ void main() {
     // Circle test in tile-integer space (matches the old per-fragment loop).
     float dx = float(tc.x) - vPostCenter.x;
     float dy = float(tc.y) - vPostCenter.y;
-    if (dx * dx + dy * dy > uRange * uRange) discard;
+    if (dx * dx + dy * dy > vRange * vRange) discard;
   } else {
     vec2 local = (vec2(tc) + 0.5) / uFaceSize - uFaceCell[vFace];
     if (any(lessThan(local, vec2(0.0))) || any(greaterThanEqual(local, vec2(1.0)))) {
@@ -51,7 +51,7 @@ void main() {
     vec3 q = normalize(uFaceC[vFace] + t.x * uFaceR[vFace] + t.y * uFaceD[vFace]);
     // Great-circle angle from the chord: steady at the small angles involved.
     float ang = 2.0 * asin(min(1.0, 0.5 * length(q - vPostDir)));
-    if (ang * uTilesPerRadian > uRange) discard;
+    if (ang * uTilesPerRadian > vRange) discard;
   }
 
   // Same-owner test: only the tile's own owner's posts defend it.

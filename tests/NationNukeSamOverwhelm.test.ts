@@ -140,7 +140,7 @@ describe("NationNukeBehavior - maybeDestroyEnemySam", () => {
       }
     }
 
-    // Level-1 SAM at center of human territory (samRange = 20 in TestConfig,
+    // Level-1 SAM at center of human territory (nationSamThreatRadius = 20 in TestConfig,
     // covering the entire 60-90 block and intercepting all trajectories).
     const samTile = game.ref(75, 75);
     const sam = human.buildUnit(UnitType.SAMLauncher, samTile, {});

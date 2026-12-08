@@ -11,6 +11,7 @@
 
 import type { MapLayer } from "@openfront/engine-api/game/MapFiles";
 import type { Config } from "@openfront/engine-lib/configuration/Config";
+import { defensePostRange } from "@openfront/engine-lib/game/DefensePost";
 import { CubeProjection, GlobeCamera } from "../../globe/CubeGlobe";
 import { translateText } from "../../Utils";
 import type { SpiralRibbon } from "../frame/SpiralTrails";
@@ -28,10 +29,11 @@ import type {
   PlayerStatic,
   PlayerStatusData,
   RendererConfig,
+  SamCoverShape,
   TerrainRect,
   UnitState,
 } from "../types";
-import { UT_HYDROPHONE, UT_SAM_LAUNCHER } from "../types";
+import { UT_HYDROPHONE, UT_RADAR, UT_SAM_LAUNCHER } from "../types";
 import { Camera } from "./Camera";
 import { GLUnavailableError, initGL } from "./initGL";
 import { BarPass } from "./passes/BarPass";
@@ -40,7 +42,10 @@ import { BorderStampPass } from "./passes/BorderStampPass";
 import { ContrailPass } from "./passes/ContrailPass";
 import { CoordinateGridPass } from "./passes/CoordinateGridPass";
 import { CrosshairPass } from "./passes/CrosshairPass";
-import { DefenseCoveragePass } from "./passes/DefenseCoveragePass";
+import {
+  DefenseCoveragePass,
+  type DefensePostStamp,
+} from "./passes/DefenseCoveragePass";
 import { FalloutBloomPass } from "./passes/FalloutBloomPass";
 import { FalloutLightPass } from "./passes/FalloutLightPass";
 import { FxPass } from "./passes/fx-pass";
@@ -52,7 +57,7 @@ import { NamePass } from "./passes/name-pass";
 import { NightCompositePass } from "./passes/NightCompositePass";
 import { NukeTelegraphPass } from "./passes/NukeTelegraphPass";
 import { NUM_SEGMENTS, NukeTrajectoryPass } from "./passes/NukeTrajectoryPass";
-import { samRadarFactor, samRange } from "./utils/NukeTrajectory";
+import { radarRange, type SAMInfo } from "./utils/NukeTrajectory";
 import { OrbitPass } from "./passes/OrbitPass";
 import { PointLightPass } from "./passes/PointLightPass";
 import { RailroadPass } from "./passes/RailroadPass";
@@ -240,6 +245,8 @@ export class GPURenderer {
   private samHighlightVisible = false;
   /** A selected satellite's or rod's trajectory is shown (with SAM ranges). */
   private samSelectedVisible = false;
+  /** A radar of mine is being re-aimed: ranges stay shown meanwhile. */
+  private radarAimVisible = false;
   /** The local player's allies and teammates. */
   private friendlyIDs: ReadonlySet<number> = new Set();
 
@@ -1145,7 +1152,7 @@ export class GPURenderer {
     this.pushHearing();
     this.refreshSelectedPath();
     this.unitPass.setStructures(units);
-    const posts: { x: number; y: number; ownerID: number }[] = [];
+    const posts: DefensePostStamp[] = [];
     const w = this.mapW;
     for (const u of units.values()) {
       if (u.unitType === "Defense Post" && !u.underConstruction && u.isActive) {
@@ -1153,6 +1160,7 @@ export class GPURenderer {
           x: u.pos % w,
           y: (u.pos - (u.pos % w)) / w,
           ownerID: u.ownerID,
+          range: defensePostRange(u.level),
         });
       }
     }
@@ -1237,7 +1245,14 @@ export class GPURenderer {
   updateGhostPreview(data: GhostPreviewData | null): void {
     this.structurePass.updateGhostPreview(data);
     this.railroadPass.updateGhostPreview(data);
-    this.rangeCirclePass.updateGhostPreview(data);
+    // On a globe a SAM's or radar's reach shows in its network's volume
+    // (SAMRadiusPass), not as a circle on the ground.
+    const inNetwork =
+      this.globe !== null &&
+      (data?.ghostType === UT_RADAR || data?.ghostType === UT_SAM_LAUNCHER);
+    this.rangeCirclePass.updateGhostPreview(
+      data !== null && inNetwork ? { ...data, rangeRadius: 0 } : data,
+    );
     this.crosshairPass.updateGhostPreview(data);
     // The multiplier badge (x5) rides on the cost label but must show even
     // when there is no cost line — e.g. infinite gold (cost 0) or the
@@ -1266,7 +1281,8 @@ export class GPURenderer {
     this.samRadiusPass.setVisible(
       this.samGhostVisible ||
         this.samHighlightVisible ||
-        this.samSelectedVisible,
+        this.samSelectedVisible ||
+        this.radarAimVisible,
     );
     this.hydrophoneGhostVisible =
       data !== null && data.ghostType === UT_HYDROPHONE;
@@ -1350,7 +1366,8 @@ export class GPURenderer {
     this.samRadiusPass.setVisible(
       this.samGhostVisible ||
         this.samHighlightVisible ||
-        this.samSelectedVisible,
+        this.samSelectedVisible ||
+        this.radarAimVisible,
     );
     this.hydrophoneHighlightVisible =
       unitTypes !== null && unitTypes.includes(UT_HYDROPHONE);
@@ -1402,6 +1419,17 @@ export class GPURenderer {
   // Selection box (warship selection)
   // ---------------------------------------------------------------------------
 
+  /** A radar of mine is being re-aimed (keeps SAM ranges shown); null ends it. */
+  setRadarAimPreview(preview: { unitId: number; aim: number } | null): void {
+    this.radarAimVisible = preview !== null;
+    this.setSamSelectedVisible(this.samSelectedVisible);
+  }
+
+  /** Every SAM network's reach, to draw unioned on a globe. */
+  setSamNetworks(shapes: readonly SamCoverShape[]): void {
+    this.samRadiusPass.setNetworks(shapes);
+  }
+
   setSelectedUnits(unitIds: readonly number[]): void {
     // Copy in (callers may mutate their array).
     this.selectedUnitIds.length = 0;
@@ -1419,8 +1447,9 @@ export class GPURenderer {
   /**
    * A selected satellite shows its flight path as it did while being
    * placed (OrbitTracker.previewTrajectory: its climb from its complex,
-   * where hostile SAMs reach it, then its orbit) with the SAM ranges, until
-   * it's let go. Rebuilt only when it, its orbit or the SAMs change.
+   * where a radar cueing hostile SAMs first sees it, then its orbit) with
+   * the radar cover, until it's let go. Rebuilt only when it, its orbit or
+   * that cover change.
    */
   private refreshSelectedPath(): void {
     const pass = this.selectedPathPass;
@@ -1442,23 +1471,34 @@ export class GPURenderer {
       }
       return;
     }
-    // SAMs that would shoot it down while it climbs: any not its owner's
-    // or friendly to them (it's the local player's: only theirs are picked).
-    const sams: { x: number; y: number; r: number }[] = [];
-    const w = this.mapW;
+    // Radar cover hostile SAMs fire into while it climbs: radars of a
+    // player with a SAM that isn't its owner's or friendly to them (it's the
+    // local player's: only theirs are picked), or of that player's friends,
+    // which the renderer knows only for the local player: their own radars.
+    const shooters = new Set<number>();
     for (const u of this.lastStructures.values()) {
       if (u.unitType !== UT_SAM_LAUNCHER || !u.isActive) continue;
       if (u.ownerID === craft.ownerID || this.friendlyIDs.has(u.ownerID)) {
         continue;
       }
+      shooters.add(u.ownerID);
+    }
+    const sams: SAMInfo[] = [];
+    const w = this.mapW;
+    for (const u of this.lastStructures.values()) {
+      if (u.unitType !== UT_RADAR || !u.isActive || u.radarAim === null) {
+        continue;
+      }
+      if (!shooters.has(u.ownerID)) continue;
       sams.push({
         x: u.pos % w,
         y: Math.floor(u.pos / w),
-        r: samRange(u.level) * samRadarFactor(u.radarLinks),
+        r: radarRange(u.level),
+        aim: { x: u.radarAim % w, y: Math.floor(u.radarAim / w) },
       });
     }
     const key = `${craft.id}:${craft.ring[0]}:${craft.ring.length}:${sams
-      .map((m) => `${m.x},${m.y},${m.r}`)
+      .map((m) => `${m.x},${m.y},${m.r},${m.aim?.x},${m.aim?.y}`)
       .join(";")}`;
     if (key === this.selectedPathKey) return;
     this.selectedPathKey = key;
@@ -1473,7 +1513,8 @@ export class GPURenderer {
     this.samRadiusPass.setVisible(
       this.samGhostVisible ||
         this.samHighlightVisible ||
-        this.samSelectedVisible,
+        this.samSelectedVisible ||
+        this.radarAimVisible,
     );
   }
 

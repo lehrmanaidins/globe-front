@@ -9,6 +9,10 @@ import {
 import { PlayerLike } from "@openfront/engine-api/game/ReadViews";
 import { GameConfig } from "@openfront/engine-api/Schemas";
 import { pow } from "../DetMath";
+import {
+  defensePostRange,
+  MAX_DEFENSE_POST_RANGE,
+} from "../game/DefensePost";
 import { DoomsdayClockSpeed } from "../game/DoomsdayClock";
 import { assertNever } from "../Util";
 
@@ -178,8 +182,14 @@ export class Config {
     return 90;
   }
 
-  defensePostRange(): number {
-    return 30;
+  /** Tiles a defense post of `level` defends (DefensePost.defensePostRange). */
+  defensePostRange(level = 1): number {
+    return defensePostRange(level);
+  }
+
+  /** The furthest any defense post defends, whatever its level. */
+  maxDefensePostRange(): number {
+    return MAX_DEFENSE_POST_RANGE;
   }
 
   /**
@@ -252,7 +262,11 @@ export class Config {
         };
         break;
       case UnitType.DefensePost:
-        info = { constructionDuration: this.instantBuild() ? 0 : 5 * 10 };
+        // Stacks: each level defends a wider area, harder (DefensePost.ts).
+        info = {
+          constructionDuration: this.instantBuild() ? 0 : 5 * 10,
+          upgradable: true,
+        };
         break;
       case UnitType.SAMLauncher:
         info = {
@@ -263,7 +277,11 @@ export class Config {
         };
         break;
       case UnitType.Radar:
-        info = { constructionDuration: this.instantBuild() ? 0 : 5 * 10 };
+        // Stacks: each level sees further (radarRange).
+        info = {
+          constructionDuration: this.instantBuild() ? 0 : 5 * 10,
+          upgradable: true,
+        };
         break;
       case UnitType.City:
       case UnitType.Factory:
@@ -488,42 +506,52 @@ export class Config {
   }
 
   /**
-   * A SAM's range at a level with one radar feeding it. Rational growth:
-   * level 1 = 70, level 5 just above hydro range, approaching 150.
+   * Nation AI only: the radius around a hostile SAM nations treat as
+   * defended when they plan nukes and place structures. SAMs themselves have
+   * no range (they fire wherever a friendly radar sees, SamDispatch); nations
+   * don't reason about radars yet.
    */
-  samRange(level: number): number {
-    return 150 - 480 / (level + 5);
-  }
-
-  /**
-   * Percent of samRange a SAM reaches with `radars` of its owner's radars
-   * within radarLinkRange. With none it has its plain range (100); the first
-   * radar adds 50, and each more adds half of what the last one added
-   * (150, 175, 188, …), never past 200.
-   */
-  samRadarPct(radars: number): number {
-    const k = Math.max(0, Math.min(16, Math.floor(radars)));
-    return 200 - (100 >> k);
-  }
-
-  /** samRange(level) extended by the radars feeding the SAM. */
-  samRangeWithRadars(level: number, radars: number): number {
-    return (this.samRange(level) * this.samRadarPct(radars)) / 100;
-  }
-
-  /** The farthest any SAM can reach: samRange's limit with full radar cover. */
-  maxSamRange(): number {
-    return 300;
-  }
-
-  /** How close a radar must be to a SAM to extend its range. */
-  radarLinkRange(): number {
+  nationSamThreatRadius(): number {
     return 40;
   }
 
-  /** How far a radar sees hidden units (nukes, submarines). */
-  radarDetectionRange(): number {
-    return 150;
+  /**
+   * How far above the horizon a SAM's and a radar's reach starts, as the
+   * slope height / ground distance (about 5.7°): something flying lower than
+   * that, seen from the site, is under it. A submarine close to shore can
+   * launch under a SAM's dome.
+   */
+  horizonSlope(): number {
+    return 0.1;
+  }
+
+  /**
+   * How far a radar sees at a level: 150 at level 1, then each level adds
+   * half what the last one did (225, 262, 281, ...), never past double.
+   */
+  radarRange(level: number): number {
+    const k = Math.max(0, Math.min(16, Math.floor(level) - 1));
+    return (150 * (200 - (100 >> k))) / 100;
+  }
+
+  /** The farthest any radar sees. */
+  maxRadarRange(): number {
+    return 300;
+  }
+
+  /** Ticks a radar takes to turn to a new heading, blind meanwhile. */
+  radarTurnTicks(): number {
+    return 100;
+  }
+
+  /** How high a satellite orbits, in tiles, for what can see or reach it. */
+  orbitAltitude(): number {
+    return 100;
+  }
+
+  /** How high bombers, paratroop planes and trade planes fly, in tiles. */
+  aircraftAltitude(): number {
+    return 10;
   }
 
   /** How far a hydrophone hears hidden sea units (submarines). */

@@ -9,6 +9,8 @@ import { MapLayerController } from "../controllers/MapLayerController";
 import { SoundEffectController } from "../controllers/SoundEffectController";
 import { StructureHighlightController } from "../controllers/StructureHighlightController";
 import { ViewModeController } from "../controllers/ViewModeController";
+import { RadarAimController } from "../controllers/RadarAimController";
+import { SamNetworkController } from "../controllers/SamNetworkController";
 import { WarshipSelectionController } from "../controllers/WarshipSelectionController";
 import { GameStartingModal } from "../GameStartingModal";
 import { migrateLegacyGraphicsSettings } from "../GraphicsPresets";
@@ -313,6 +315,9 @@ export function createRenderer(
   inGamePromo.game = game;
 
   const layers: Controller[] = [
+    // Before ship selection: while a radar is being aimed it takes the click.
+    new RadarAimController(game, eventBus, transformHandler),
+    new SamNetworkController(game, eventBus, view),
     new WarshipSelectionController(game, eventBus, transformHandler, view),
     new BuildPreviewController(
       game,

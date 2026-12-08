@@ -28,6 +28,7 @@ import type {
   PlayerStatic,
   PlayerStatusData,
   RendererConfig,
+  SamCoverShape,
   TerrainRect,
   UnitState,
 } from "../types";
@@ -392,6 +393,16 @@ export class MapRenderer {
   /** Set multiple selected units (multi-select). Pass [] to clear. */
   setSelectedUnits(unitIds: readonly number[]): void {
     this.renderer?.setSelectedUnits(unitIds);
+  }
+
+  /** A radar of mine is being re-aimed (keeps SAM ranges shown); null ends it. */
+  setRadarAimPreview(preview: { unitId: number; aim: number } | null): void {
+    this.renderer?.setRadarAimPreview(preview);
+  }
+
+  /** Every SAM network's reach, to draw unioned on a globe. */
+  setSamNetworks(shapes: readonly SamCoverShape[]): void {
+    this.renderer?.setSamNetworks(shapes);
   }
 
   /** Flash converging-chevron animation at a warship move target. */

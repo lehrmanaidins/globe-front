@@ -125,6 +125,7 @@ export class OrbitalExecution implements Execution {
     this.unit.setOrbit(orbit.from, orbit.toward);
     this.unit.setTargetTile(target);
     this.unit.setTargetable(false);
+    this.unit.setAltitude(this.mg.config().orbitAltitude());
     return true;
   }
 
@@ -164,7 +165,10 @@ export class OrbitalExecution implements Execution {
       const steps = Math.floor(this.climbAcc / launchTicks);
       this.climbAcc -= steps * launchTicks;
       this.index = (this.index + steps) % n;
-      if (steps > 0) unit.move(this.orbit[this.index]);
+      // Rising, easing off as it nears orbit (as the client draws it).
+      const c = (launchTicks - this.climbLeft + 1) / launchTicks;
+      unit.setAltitude(config.orbitAltitude() * (1 - (1 - c) * (1 - c)));
+      unit.move(this.orbit[this.index]);
       this.climbLeft--;
       if (this.climbLeft === 0) {
         unit.setUnderConstruction(false);
@@ -220,12 +224,15 @@ export class OrbitalExecution implements Execution {
     const unit = this.unit!;
     this.fallLeft--;
     if (this.fallLeft <= 0) {
+      unit.setAltitude(0);
       unit.move(this.impactTile);
       this.strike();
       return;
     }
     // A quadratic Bezier on the globe's directions, put back on the cube.
     const f = (this.deorbitTicks - this.fallLeft) / this.deorbitTicks;
+    // Slow to leave orbit, steep at the end (as the client draws it).
+    unit.setAltitude(this.mg.config().orbitAltitude() * (1 - f * f));
     const a = tileDirection(this.mg, this.deorbitFrom);
     const b = tileDirection(this.mg, this.deorbitVia);
     const c = tileDirection(this.mg, this.impactTile);

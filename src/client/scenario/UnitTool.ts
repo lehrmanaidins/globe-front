@@ -67,13 +67,8 @@ export function unitClick(
       type,
       tile,
       nation: doc.nations[owner - 1].id,
-      // Defense posts, radars and launch complexes have no levels.
-      level:
-        type === UnitType.DefensePost ||
-        type === UnitType.Radar ||
-        type === UnitType.LaunchComplex
-          ? 1
-          : level,
+      // Defense posts have no levels.
+      level: type === UnitType.DefensePost ? 1 : level,
     },
   };
 }

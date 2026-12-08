@@ -52,23 +52,4 @@ describe("Game.structureVersion", () => {
     post.setUnderConstruction(false);
     expect(game.structureVersion()).toBe(start + 2);
   });
-
-  test("moves when queued water conversions flush", async () => {
-    const game = await setup("plains", { waterNukes: true }, [
-      playerInfo("player", PlayerType.Human),
-    ]);
-    const start = game.structureVersion();
-
-    // A tick with nothing queued leaves it alone.
-    game.executeNextTick();
-    expect(game.structureVersion()).toBe(start);
-
-    // Queued conversions write the map inside WaterManager.tick, bypassing
-    // setWater, so the flush itself must count.
-    game.queueWaterConversion(game.ref(60, 60));
-    expect(game.structureVersion()).toBe(start);
-    game.executeNextTick();
-    expect(game.structureVersion()).toBe(start + 1);
-    expect(game.isWater(game.ref(60, 60))).toBe(true);
-  });
 });

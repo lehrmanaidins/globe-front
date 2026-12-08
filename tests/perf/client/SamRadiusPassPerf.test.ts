@@ -73,6 +73,17 @@ function createWebGL2Stub(): WebGL2RenderingContext {
     uniformMatrix3fv: () => {},
 
     drawArraysInstanced: () => {},
+
+    createTexture: () => ({}) as WebGLTexture,
+    bindTexture: () => {},
+    texParameteri: () => {},
+    texImage2D: () => {},
+    texSubImage2D: () => {},
+    activeTexture: () => {},
+    uniform1i: () => {},
+    deleteTexture: () => {},
+    deleteBuffer: () => {},
+    deleteVertexArray: () => {},
   } as unknown as WebGL2RenderingContext;
 
   return gl;
@@ -149,7 +160,9 @@ function createMockSAMStructures(
       samUpgradeStartRange: isUpgrading ? 70 + (level - 1) * 16 : null,
       samUpgradeTargetLevel: isUpgrading ? level + 1 : null,
       samUpgradeDuration: isUpgrading ? 45 : null,
-      radarLinks: 0,
+      altitude: 0,
+      radarAim: null,
+      radarTurnUntil: 0,
       revealed: false,
       descending: false,
       orbitFrom: null,

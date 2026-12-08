@@ -152,7 +152,6 @@ export interface RenderSettings {
     highlightBrighten: number;
     highlightFillBrighten: number;
     highlightThicken: number;
-    defensePostRange: number;
     /** Tint over the sea where a held oil rig or hydrophone may be placed. */
     placementMaskR: number;
     placementMaskG: number;

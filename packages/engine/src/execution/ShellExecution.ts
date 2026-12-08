@@ -111,6 +111,13 @@ export class ShellExecution implements Execution {
       );
     }
 
+    // A submarine sinks to any two shells, whatever the roll or veterancy.
+    if (this.target.type() === UnitType.Submarine) {
+      const maxHealth =
+        this.mg.config().unitInfo(UnitType.Submarine).maxHealth ?? 1;
+      return Math.ceil(maxHealth / 2);
+    }
+
     return Math.round((baseDamage / 250) * damageMultiplier);
   }
 

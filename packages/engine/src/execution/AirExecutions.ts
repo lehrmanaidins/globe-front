@@ -169,6 +169,7 @@ export class TradePlaneExecution implements Execution {
       this.plane = this.owner.buildUnit(UnitType.TradePlane, this.src.tile(), {
         targetUnit: this.dst,
       });
+      this.plane.setAltitude(this.mg.config().aircraftAltitude());
       return;
     }
     if (!this.plane.isActive()) {
@@ -312,6 +313,8 @@ export class AirStrikeExecution implements Execution {
         targetTile: this.target,
       });
     }
+    // Cruising height, for radars and SAMs.
+    this.plane.setAltitude(this.mg.config().aircraftAltitude());
     return true;
   }
 

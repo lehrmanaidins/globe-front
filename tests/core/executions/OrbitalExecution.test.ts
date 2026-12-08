@@ -234,6 +234,10 @@ describe("satellites and rods from god", () => {
     b.conquer(samTile);
     const sam = b.buildUnit(UnitType.SAMLauncher, samTile, {});
     game.addExecution(new SAMLauncherExecution(b, null, sam));
+    // Its radar, facing the launch site across the wrap, cues it.
+    const radarTile = game.ref(4 * N - 6, EQ);
+    b.conquer(radarTile);
+    b.buildUnit(UnitType.Radar, radarTile, {}).aimRadar(game.ref(10, EQ), 0);
     const sat = launch(game, a);
     executeTicks(game, 2);
     expect(sat.targetedBySAM()).toBe(true);

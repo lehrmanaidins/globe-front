@@ -41,7 +41,7 @@ function run(o: Partial<AttackLogicInput> & { attackTroops: number }) {
     terrain: TerrainType.Plains,
     attacker: { type: PlayerType.Human, numTiles: 20_000 },
     defender: null,
-    defenderHasDefensePost: false,
+    defensePostLevel: 0,
     falloutRatio: null,
     borderSize: 100,
     ...o,
@@ -89,7 +89,7 @@ describe("attackLogic golden values", () => {
       run({ attackTroops: 100_000, defender: defender(base), ...o });
     const cases: Record<string, ReturnType<typeof run>> = {
       baseline: pvp(),
-      "defender has defense post": pvp({ defenderHasDefensePost: true }),
+      "defender has defense post": pvp({ defensePostLevel: 1 }),
       "no fallout": pvp({ falloutRatio: null }),
       "fallout 10%": pvp({ falloutRatio: 0.1 }),
       "fallout 100%": pvp({ falloutRatio: 1 }),
@@ -115,12 +115,23 @@ describe("attackLogic golden values", () => {
       }),
       "defense post + fallout + traitor (stacking)": pvp({
         terrain: TerrainType.Mountain,
-        defenderHasDefensePost: true,
+        defensePostLevel: 1,
         falloutRatio: 0.5,
         defender: defender({ ...base, isTraitor: true }),
       }),
     };
     expect(cases).toMatchSnapshot();
+  });
+
+  test("a higher-level defense post makes the attack bloodier and slower", () => {
+    const base = { numTiles: 20_000, troops: 100_000 };
+    const at = (defensePostLevel: number) =>
+      run({ attackTroops: 100_000, defender: defender(base), defensePostLevel });
+    const levels = [0, 1, 2, 3, 4].map(at);
+    for (let i = 1; i < levels.length; i++) {
+      expect(levels[i].attackerLoss).toBeGreaterThan(levels[i - 1].attackerLoss);
+      expect(levels[i].tickFraction).toBeGreaterThan(levels[i - 1].tickFraction);
+    }
   });
 
   test("player vs player: troop ratio clamps", () => {

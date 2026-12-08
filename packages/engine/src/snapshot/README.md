@@ -161,7 +161,7 @@ and that the original and restored games stay byte-identical tick by tick.
 
 ## Known gaps
 
-- For up to 20 ticks after a water nuke, the live game routes ships on a
+- For up to 20 ticks after a terrain edit, the live game routes ships on a
   stale water graph (`WaterManager` rebuilds it on a throttle). A restore
   rebuilds the graph from the current water, so a ship that asks for a new
   route inside that window can take a different one. The same applies to a

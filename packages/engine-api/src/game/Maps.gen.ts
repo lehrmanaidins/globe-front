@@ -57,7 +57,6 @@ export type SpecialModifierKey =
   | "isNukesDisabled"
   | "isSAMsDisabled"
   | "isPeaceTime"
-  | "isWaterNukes"
   | "isDoomsdayClock";
 
 export interface MapInfo {

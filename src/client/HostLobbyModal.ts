@@ -141,7 +141,6 @@ export class HostLobbyModal extends BaseModal {
   @state() private nameReveals: string[] = [];
   @state() private whitelistEnabled: boolean = false;
   @state() private allowedPublicIds: string = "";
-  @state() private waterNukes: boolean = false;
   @state() private lobbyId = "";
   @state() private lobbyUrlSuffix = "";
   @state() private clients: ClientInfo[] = [];
@@ -910,10 +909,6 @@ export class HostLobbyModal extends BaseModal {
                       (this.lobbyGameMode ?? this.gameMode) !== GameMode.Team,
                   },
                   {
-                    labelKey: "game_settings.water_nukes",
-                    checked: this.waterNukes,
-                  },
-                  {
                     labelKey: "game_settings.doomsday_clock",
                     checked: this.doomsdayClock,
                     doomsdayClockSpeed: this.doomsdayClockSpeed,
@@ -1299,7 +1294,6 @@ export class HostLobbyModal extends BaseModal {
     this.nameReveals = [];
     this.whitelistEnabled = false;
     this.allowedPublicIds = "";
-    this.waterNukes = false;
     this.hostCheatsEnabled = false;
     this.crowdControl = false;
     this.hostCheatInfiniteGold = false;
@@ -1494,10 +1488,6 @@ export class HostLobbyModal extends BaseModal {
         this.disableClanTags = checked;
         this.disableClanTagsLoadedFor = this.lobbyId || null;
         this.gameModeLoadedFor = this.lobbyId || null;
-        void this.putGameConfig();
-        break;
-      case "game_settings.water_nukes":
-        this.waterNukes = checked;
         void this.putGameConfig();
         break;
       case "game_settings.doomsday_clock":
@@ -2041,7 +2031,6 @@ export class HostLobbyModal extends BaseModal {
       startingGoldValue: this.startingGoldValue,
       customAlliances: this.customAlliances,
       customAllianceMinutes: this.customAllianceMinutes,
-      waterNukes: this.waterNukes,
       doomsdayClock: this.doomsdayClock,
       doomsdayClockSpeed: this.doomsdayClockSpeed,
       overtime: this.overtime,
@@ -2090,7 +2079,6 @@ export class HostLobbyModal extends BaseModal {
     this.startingGoldValue = config.startingGoldValue;
     this.customAlliances = config.customAlliances ?? false;
     this.customAllianceMinutes = config.customAllianceMinutes;
-    this.waterNukes = config.waterNukes ?? false;
     this.doomsdayClock = config.doomsdayClock ?? false;
     this.doomsdayClockSpeed = config.doomsdayClockSpeed ?? "normal";
     this.overtime = config.overtime ?? false;
@@ -2290,7 +2278,6 @@ export class HostLobbyModal extends BaseModal {
             allowedPublicIds: this.whitelistEnabled
               ? (this.parseAllowedPublicIds() ?? [])
               : [],
-            waterNukes: this.waterNukes ? true : null,
             hostCheats: this.hostCheatsEnabled
               ? {
                   infiniteGold: this.hostCheatInfiniteGold || undefined,

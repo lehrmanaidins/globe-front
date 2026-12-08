@@ -1,3 +1,4 @@
+import { outwardAim } from "@openfront/engine-lib/game/Detection";
 import { zRef } from "@openfront/engine-lib/snapshot/SnapshotType";
 import { z } from "zod";
 import { Execution, Game, Unit } from "../game/Game";
@@ -9,21 +10,33 @@ import type {
 } from "../snapshot/SnapshotContext";
 
 /**
- * A finished radar. It does nothing on its own: SAM launchers count the
- * radars near them (SAMLauncherExecution), and the client asks the shared
- * detection rule which hidden units a player's radars see. This execution
- * only lives as long as the radar does, like the other structures'.
+ * A finished radar. It sees a 60° cone of the sky (Detection.radarSees): at
+ * first facing away from its owner's land (outwardAim); its owner can turn
+ * it (AimRadarExecution). A SAM it links to fires at whatever it sees
+ * (Detection.linkedRadars), and the client asks the shared detection rule
+ * which hidden units a player's radars see.
  */
 export class RadarExecution implements Execution {
   private active = true;
 
   constructor(private radar: Unit) {}
 
-  init(mg: Game, ticks: number): void {}
+  private mg: Game;
+
+  init(mg: Game, ticks: number): void {
+    this.mg = mg;
+  }
 
   tick(ticks: number): void {
     if (!this.radar.isActive()) {
       this.active = false;
+      return;
+    }
+    if (this.radar.radarAim() === undefined) {
+      this.radar.aimRadar(
+        outwardAim(this.mg, this.radar.owner().smallID(), this.radar.tile()),
+        0,
+      );
     }
   }
 
@@ -43,6 +56,7 @@ export class RadarExecution implements Execution {
   }
 
   restoreSnapshot(s: RadarState, r: SnapshotReader): void {
+    this.mg = r.game;
     this.active = s.active;
     this.radar = r.unit(s.radar);
   }

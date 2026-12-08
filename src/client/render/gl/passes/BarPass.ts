@@ -22,6 +22,7 @@ import {
   UT_MISSILE_SILO,
   UT_PORT,
   UT_ROD_FROM_GOD,
+  UT_RADAR,
   UT_SAM_LAUNCHER,
   UT_SATELLITE,
 } from "../../types";
@@ -411,6 +412,12 @@ export class BarPass {
     ) {
       const readiness = this.missileReadiness(unit, gameTick);
       if (readiness < 1) return readiness;
+    }
+
+    // A radar turning to its new aim (blind until it's done).
+    if (unit.unitType === UT_RADAR && unit.radarTurnUntil > gameTick) {
+      const left = (unit.radarTurnUntil - gameTick) / this.config.radarTurnTicks();
+      return Math.max(0, Math.min(1, 1 - left));
     }
 
     return null;

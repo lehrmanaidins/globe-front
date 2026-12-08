@@ -329,7 +329,7 @@ describe("hostile snapshots: water", () => {
   beforeAll(async () => {
     const game = await setup(
       MAP,
-      { waterNukes: true, disableNavMesh: false },
+      { disableNavMesh: false },
       humans("a"),
     );
     const map = game.map();
@@ -342,8 +342,8 @@ describe("hostile snapshots: water", () => {
     // changes too, so the snapshot stores its water components.
     const kept = land.pop()!;
     game.player("a").conquer(kept);
-    for (const t of land) game.queueWaterConversion(t);
-    game.executeNextTick();
+    game.setTerrain(land, new Array<number>(land.length).fill(0));
+    game.endTerrainEdit();
     expect(map.isWater(land[0])).toBe(true);
     f = fixture(game, MAP);
   });

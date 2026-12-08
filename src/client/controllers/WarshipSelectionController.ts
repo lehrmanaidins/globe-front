@@ -223,6 +223,8 @@ export class WarshipSelectionController implements Controller {
     clickRef?: TileRef,
     nearbyWarships?: UnitView[],
   ) {
+    // Taken for another order (re-aiming a radar).
+    if (event.claimed) return;
     if (clickRef === undefined) {
       const cell = this.transformHandler.screenToWorldCoordinates(
         event.x,

@@ -42,7 +42,6 @@ export const LobbyPresetConfigSchema = z.object({
   startingGoldValue: z.number().min(0.1).max(1000).optional(),
   customAlliances: z.boolean().optional(),
   customAllianceMinutes: z.number().int().min(0).max(15).optional(),
-  waterNukes: z.boolean().optional(),
   doomsdayClock: z.boolean().optional(),
   doomsdayClockSpeed: z.enum(DOOMSDAY_CLOCK_SPEEDS).optional(),
   overtime: z.boolean().optional(),

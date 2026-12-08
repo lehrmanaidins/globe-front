@@ -22,6 +22,7 @@ export type {
   PlayerStatic,
   PlayerStatusData,
   RangeWarning,
+  SamCoverShape,
   RendererConfig,
   TerrainRect,
   UnitState,

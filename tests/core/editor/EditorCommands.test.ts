@@ -292,9 +292,6 @@ describe("editor commands", () => {
     });
     const [sam] = game.units(UnitType.SAMLauncher);
     expect(sam.level()).toBe(3);
-    expect(game.config().dynamicSamLevelRange(sam, game.ticks())).toBe(
-      game.config().samRange(3),
-    );
     const [silo] = game.units(UnitType.MissileSilo);
     expect(silo.level()).toBe(2);
     expect(silo.missileTimerQueue()).toEqual([]);
@@ -668,17 +665,6 @@ describe("editor commands", () => {
           level: 1,
         },
         /needs a shore/,
-      );
-      await rejects(
-        owned,
-        {
-          type: "place_structure",
-          unit: UnitType.DefensePost,
-          tile: e.land[20],
-          nation: "FRANCE01",
-          level: 2,
-        },
-        /has no levels/,
       );
     });
 

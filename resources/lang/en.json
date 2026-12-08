@@ -234,7 +234,7 @@
       "atom_bomb": "Destroys territory, buildings and ships",
       "bomber": "Damages structures at the target",
       "city": "Increases max population",
-      "defense_post": "Increases defenses of nearby borders",
+      "defense_post": "Increases defenses of nearby borders. Each level defends a wider area, harder",
       "factory": "Creates railroads and spawns trains",
       "hydrogen_bomb": "Large explosion",
       "hydrophone": "Placed at sea: hears hidden submarines nearby",
@@ -244,9 +244,9 @@
       "oil_rig": "Placed at sea: trade ships collect its oil and earn gold back at port; enemy warships can take it",
       "paratrooper": "Drops troops behind enemy lines",
       "port": "Sends trade ships to generate gold",
-      "radar": "Extends the range of nearby SAMs and spots enemy nukes",
+      "radar": "Sees a 60° cone of sky. Your nearest loaded SAM, or an ally's, fires at whatever it sees",
       "rod_from_god": "Dropped from a satellite passing over the target; cannot be shot down",
-      "sam_launcher": "Defends against incoming nukes; nearby radars extend its range",
+      "sam_launcher": "Fires at nukes and aircraft your or your allies' radars see, if it is the nearest loaded SAM. Its missile chases the target, which can still get through",
       "satellite": "Pick a heading: orbits that band, reveals hidden units below and drops rods from god on targets along it",
       "submarine": "Hidden; torpedoes warships, boats, submarines and sea structures, and carries a nuke",
       "warship": "Captures trade ships and oil rigs, sinks ships, boats and ports"
@@ -1540,7 +1540,6 @@
     "start": "Start Game",
     "starting": "Starting…",
     "starting_gold": "Starting Gold (Millions)",
-    "water_nukes": "Water nukes",
     "win_threshold": "Win threshold (%)"
   },
   "game_starting_modal": {
@@ -2761,8 +2760,7 @@
     "sams_disabled": "SAMs Disabled",
     "sams_disabled_label": "SAMs",
     "starting_gold": "{amount}M Starting Gold",
-    "starting_gold_label": "Starting Gold",
-    "water_nukes": "Water Nukes"
+    "starting_gold_label": "Starting Gold"
   },
   "public_lobby": {
     "boost": "Boost",
@@ -2818,6 +2816,8 @@
     "visit_store": "Visit store"
   },
   "radial_menu": {
+    "aim_radar_description": "Click where it should face. It is blind for {seconds}s while it turns",
+    "aim_radar_title": "Aim Radar",
     "delete_unit_description": "Click to delete the nearest unit",
     "delete_unit_title": "Delete Unit",
     "upgrade_x": "Upgrade x{amount}"

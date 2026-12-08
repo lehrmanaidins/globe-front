@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { CubeProjection } from "../../src/client/globe/CubeGlobe";
-import { GlobeTrack } from "../../src/client/render/gl/utils/GlobeFlights";
+import { UnitType } from "@openfront/engine-api/game/GameTypes";
+import {
+  GlobeTrack,
+  globeTrajectoryThresholds,
+} from "../../src/client/render/gl/utils/GlobeFlights";
+import { radarRange } from "../../src/client/render/gl/utils/NukeTrajectory";
 
 const angle = (a: ArrayLike<number>, b: ArrayLike<number>) => {
   const la = Math.hypot(a[0], a[1], a[2]);
@@ -51,5 +56,65 @@ describe("GlobeTrack", () => {
     const g1 = track.ground(src, end, 1);
     expect(g1.x).toBeCloseTo(170.5, 3);
     expect(g1.y).toBeCloseTo(80.5, 3);
+  });
+});
+
+describe("globeTrajectoryThresholds", () => {
+  const n = 512;
+  const track = new GlobeTrack(new CubeProjection(n));
+  const w = 4 * n;
+  // A flight along one row of face F1 (x 512..1023).
+  const src = 256 * w + 550;
+  const dst = 256 * w + 1000;
+  const radar = { x: 900, y: 320, r: radarRange(6) };
+  const at = (u: number) => 550 + Math.floor(450 * u);
+
+  it("marks where a linked radar's cone first holds the bomb", () => {
+    const th = globeTrajectoryThresholds(
+      track,
+      UnitType.AtomBomb,
+      src,
+      dst,
+      [{ ...radar, aim: { x: 900, y: 100 } }],
+    );
+    expect(th.tSamIntercept).toBeLessThan(1);
+    // On the track, within 30° of the radar's aim (straight at the track).
+    const dx = at(th.tSamIntercept) - radar.x;
+    const dy = 256 - radar.y;
+    expect(Math.abs(dx)).toBeLessThanOrEqual(Math.abs(dy) * Math.tan(Math.PI / 6));
+    // Its reach also lifts the band the bomb is out of reach in.
+    const alone = globeTrajectoryThresholds(
+      track,
+      UnitType.AtomBomb,
+      src,
+      dst,
+      [],
+    );
+    expect(th.tUntargetableEnd - th.tUntargetableStart).toBeLessThan(
+      alone.tUntargetableEnd - alone.tUntargetableStart,
+    );
+  });
+
+  it("ignores a radar facing away from the track", () => {
+    const th = globeTrajectoryThresholds(
+      track,
+      UnitType.AtomBomb,
+      src,
+      dst,
+      [{ ...radar, aim: { x: 900, y: 500 } }],
+    );
+    expect(th.tSamIntercept).toBe(1);
+  });
+
+  it("ignores a radar the track never passes under", () => {
+    const far = { x: 900, y: 700, r: radarRange(1), aim: { x: 900, y: 100 } };
+    const th = globeTrajectoryThresholds(
+      track,
+      UnitType.AtomBomb,
+      src,
+      dst,
+      [far],
+    );
+    expect(th.tSamIntercept).toBe(1);
   });
 });

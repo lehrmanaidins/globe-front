@@ -1,7 +1,8 @@
 /**
  * Enemy nukes are hidden units: the client leaves them out of what it draws
  * and lists, and holds back their inbound warning, until a radar of the local
- * player's (or a friend's) covers them.
+ * player's (or a friend's) covers them. Once seen, a nuke stays shown for
+ * the rest of its flight.
  */
 import { MessageType, UnitType } from "@openfront/engine-api/game/GameTypes";
 import {
@@ -29,7 +30,9 @@ function setupView(opts: { allied?: boolean } = {}) {
     width: W,
     height: 4,
     config: stubConfig({
-      radarDetectionRange: () => 150,
+      radarRange: () => 150,
+      maxRadarRange: () => 300,
+      horizonSlope: () => 0.1,
       hydrophoneRange: () => 100,
       satelliteConeRange: () => 70,
       isReplay: () => false,
@@ -71,7 +74,7 @@ function setupView(opts: { allied?: boolean } = {}) {
   return { game, step };
 }
 
-const nuke = (pos: number, isActive = true) =>
+const nuke = (pos: number, isActive = true, altitude = 50) =>
   makeUnitUpdate({
     id: NUKE,
     unitType: UnitType.AtomBomb,
@@ -79,15 +82,19 @@ const nuke = (pos: number, isActive = true) =>
     pos,
     lastPos: pos,
     isActive,
+    altitude,
   });
 
-const radar = (owner: number, pos: number) =>
+/** A radar at `pos` facing `aim` (east by default), turning until `turnUntil`. */
+const radar = (owner: number, pos: number, aim = pos + 10, turnUntil = 0) =>
   makeUnitUpdate({
     id: RADAR,
     unitType: UnitType.Radar,
     ownerID: owner,
     pos,
     lastPos: pos,
+    radarAim: aim,
+    radarTurnUntil: turnUntil,
   });
 
 const warning: UnitIncomingUpdate = {
@@ -108,16 +115,53 @@ describe("hidden nukes on the client", () => {
     expect(game.unit(NUKE)).toBeDefined();
   });
 
-  it("shows up once my radar covers it, and goes when it leaves", () => {
+  it("shows up once my radar covers it, and stays when it leaves", () => {
     const { game, step } = setupView();
     step([nuke(300)]);
     step([radar(1, 200)]);
     expect(game.unitStates().has(NUKE)).toBe(true);
     expect(game.units(UnitType.AtomBomb)).toHaveLength(1);
 
+    // 199 tiles off: out of the radar's 150, but already seen.
     step([nuke(399)]);
-    // 199 tiles off: out of the radar's 150.
+    expect(game.unitStates().has(NUKE)).toBe(true);
+    expect(game.units(UnitType.AtomBomb)).toHaveLength(1);
+    // Gone once it lands.
+    step([nuke(399, false)]);
+    expect(game.units(UnitType.AtomBomb)).toEqual([]);
+  });
+
+  it("a nuke never seen stays hidden as it flies on", () => {
+    const { game, step } = setupView();
+    // Facing west, away from the nuke.
+    step([nuke(300), radar(1, 200, 190)]);
+    step([nuke(350)]);
+    step([nuke(399)]);
     expect(game.unitStates().has(NUKE)).toBe(false);
+  });
+
+  it("a radar sees only the half it faces", () => {
+    const { game, step } = setupView();
+    // Facing west, away from the nuke 100 tiles east.
+    step([nuke(300), radar(1, 200, 190)]);
+    expect(game.unitStates().has(NUKE)).toBe(false);
+    step([radar(1, 200, 210)]);
+    expect(game.unitStates().has(NUKE)).toBe(true);
+  });
+
+  it("a radar is blind while it turns", () => {
+    const { game, step } = setupView();
+    step([nuke(300), radar(1, 200, 210, 50)]);
+    expect(game.unitStates().has(NUKE)).toBe(false);
+  });
+
+  it("what flies low far out passes under the radar's dome", () => {
+    const { game, step } = setupView();
+    // 100 tiles out, 5 up: under the horizon slope (0.1 needs 10).
+    step([nuke(300, true, 5), radar(1, 200)]);
+    expect(game.unitStates().has(NUKE)).toBe(false);
+    step([nuke(300, true, 12)]);
+    expect(game.unitStates().has(NUKE)).toBe(true);
   });
 
   it("an enemy's radar shows me nothing, an ally's does", () => {

@@ -27,6 +27,7 @@ import { PlayerPanel } from "./PlayerPanel";
 import { TooltipItem } from "./RadialMenu";
 
 import { EventBus } from "@openfront/shared/EventBus";
+import { StartRadarAimEvent } from "../../controllers/RadarAimController";
 import {
   BuildUnitIntentEvent,
   SendUpgradeStructureIntentEvent,
@@ -43,6 +44,7 @@ const swordIcon = assetUrl("images/SwordIconWhite.svg");
 const targetIcon = assetUrl("images/TargetIconWhite.svg");
 const traitorIcon = assetUrl("images/TraitorIconWhite.svg");
 const xIcon = assetUrl("images/XIcon.svg");
+const radarIcon = assetUrl("images/RadarIconWhite.svg");
 
 export interface MenuElementParams {
   myPlayer: PlayerView;
@@ -131,6 +133,7 @@ export enum Slot {
   Ally = "ally",
   Back = "back",
   Delete = "delete",
+  UnitOrder = "unit_order",
 }
 
 function isFriendlyTarget(params: MenuElementParams): boolean {
@@ -701,6 +704,58 @@ const deleteUnitElement: MenuElement = {
   },
 };
 
+/** How near a right click must be to one of my radars to re-aim it. */
+const ORDER_SELECTION_RADIUS = 5;
+
+/** My finished structure of `type` nearest the clicked tile, if near enough. */
+function nearestOwnStructure(
+  params: MenuElementParams,
+  type: UnitType,
+) {
+  const near = params.myPlayer
+    .units(type)
+    .filter(
+      (u) =>
+        u.isActive() &&
+        !u.isUnderConstruction() &&
+        params.game.manhattanDist(u.tile(), params.tile) <=
+          ORDER_SELECTION_RADIUS,
+    );
+  return findClosestBy(near, (u) =>
+    params.game.manhattanDist(u.tile(), params.tile),
+  );
+}
+
+/**
+ * Re-aim my radar by the click (its turn leaves it blind for a while), or
+ * null when none is near.
+ */
+function unitOrderElement(params: MenuElementParams): MenuElement | null {
+  if (params.game.inSpawnPhase()) return null;
+  const radar = nearestOwnStructure(params, UnitType.Radar);
+  if (radar === null) return null;
+  const turnTicks = params.game.config().radarTurnTicks();
+  return {
+    id: Slot.UnitOrder,
+    name: "aim_radar",
+    disabled: () => false,
+    icon: radarIcon,
+    color: COLORS.build,
+    tooltipKeys: [
+      { key: "radial_menu.aim_radar_title", className: "title" },
+      {
+        key: "radial_menu.aim_radar_description",
+        className: "description",
+        params: { seconds: Math.round(turnTicks / 10) },
+      },
+    ],
+    action: (p: MenuElementParams) => {
+      p.eventBus.emit(new StartRadarAimEvent(radar.id()));
+      p.closeMenu();
+    },
+  };
+}
+
 export const buildMenuElement: MenuElement = {
   id: Slot.Build,
   name: "build",
@@ -811,7 +866,12 @@ export const rootMenuElement: MenuElement = {
     const menuItems: (MenuElement | null)[] = [
       infoMenuElement,
       ...(isOwnTerritory
-        ? [deleteUnitElement, allyRequestElement, buildMenuElement]
+        ? [
+            deleteUnitElement,
+            allyRequestElement,
+            buildMenuElement,
+            unitOrderElement(params),
+          ]
         : [
             isAllied && !isDisconnected ? allyBreakElement : boatMenuElement,
             inExtensionWindow ? allyExtendElement : allyRequestElement,

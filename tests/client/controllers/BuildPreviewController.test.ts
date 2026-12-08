@@ -506,6 +506,17 @@ describe("BuildPreviewController confirm with the pointer off the map", () => {
 });
 
 describe("BuildPreviewController idle diffing optimization", () => {
+  const enemyRadar = (owner: unknown, tile: number, aim: number) => ({
+    id: () => 7,
+    isActive: () => true,
+    isUnderConstruction: () => false,
+    owner: () => owner,
+    tile: () => tile,
+    level: () => 2,
+    radarAim: () => aim,
+    radarTurnUntil: () => 0,
+  });
+
   function createTestFixture(initialWorldX = 5, initialWorldY = 5) {
     let currentX = initialWorldX;
     let currentY = initialWorldY;
@@ -513,6 +524,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
     const mockSilos: any[] = [];
     const mockSubs: any[] = [];
     const mockSams: any[] = [];
+    const mockRadars: any[] = [];
     const mockPlayers: any[] = [];
     let playerGold = 100n;
 
@@ -545,17 +557,39 @@ describe("BuildPreviewController idle diffing optimization", () => {
       units: (type: UnitType) => {
         if (type === UnitType.SAMLauncher) return mockSams;
         if (type === UnitType.MissileSilo) return mockSilos;
+        if (type === UnitType.Radar) return mockRadars;
         return [];
       },
+      ticks: () => 0,
+      delta: (a: number, b: number) => [
+        (b % 20) - (a % 20),
+        Math.floor(b / 20) - Math.floor(a / 20),
+      ],
+      euclideanDistSquared: (a: number, b: number) =>
+        ((a % 20) - (b % 20)) ** 2 +
+        (Math.floor(a / 20) - Math.floor(b / 20)) ** 2,
+      nearbyUnits: (
+        tile: number,
+        range: number,
+        _type: UnitType,
+        pred: (v: { unit: any; distSquared: number }) => boolean,
+      ) =>
+        mockRadars
+          .map((unit) => ({
+            unit,
+            distSquared: game.euclideanDistSquared(tile, unit.tile()),
+          }))
+          .filter((v) => v.distSquared <= range * range && pred(v)),
       config: () => ({
-        samRange: (_lvl: number) => 10,
-        samRangeWithRadars: (_lvl: number, radars: number) =>
-          radars > 0 ? 10 : 0,
         nukeMagnitudes: (_type: UnitType) => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
         defensePostRange: () => 10,
         hydrophoneRange: () => 7,
+        satelliteConeRange: () => 30,
+        horizonSlope: () => 0.1,
+        radarRange: (level: number) => 10 + level,
+        maxRadarRange: () => 20,
       }),
     };
 
@@ -615,6 +649,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       mockSilos,
       mockSubs,
       mockSams,
+      mockRadars,
       mockMyPlayer,
       setPlayerGold: (g: bigint) => {
         playerGold = g;
@@ -695,7 +730,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
   });
 
   test("updateNukeTrajectoryPreview performs O(N) search and preserves reference when inputs match", () => {
-    const { controller, mockSilos, mockSams } = createTestFixture();
+    const { controller, mockSilos, mockSams, mockRadars } = createTestFixture();
 
     // Setup candidate silos:
     // Silo 0: active, at tile 0 (x=0, y=0). Distance to target tile 100 (x=0, y=5) is 5.
@@ -745,14 +780,16 @@ describe("BuildPreviewController idle diffing optimization", () => {
     expect(traj3).not.toBe(traj1);
     expect(traj3.targetTile).toBe(101);
 
-    // Add a threatening SAM launcher
+    // Add a threatening SAM launcher, and a radar of its owner's
+    const enemy = { smallID: () => 99, isFriendly: () => false };
     mockSams.push({
       isActive: () => true,
-      owner: () => ({ smallID: () => 99 }),
+      owner: () => enemy,
       tile: () => 50,
       level: () => 1,
-      radarLinks: () => 1,
+      isUnderConstruction: () => false,
     });
+    mockRadars.push(enemyRadar(enemy, 54, 254));
     (controller as any).updateNukeTrajectoryPreview(101);
     const traj4 = (controller as any).nukeTrajectoryStatic;
     expect(traj4).not.toBe(traj3);
@@ -762,6 +799,43 @@ describe("BuildPreviewController idle diffing optimization", () => {
     (controller as any).updateNukeTrajectoryPreview(101);
     const traj5 = (controller as any).nukeTrajectoryStatic;
     expect(traj5).toBe(traj4);
+  });
+
+  test("a hostile SAM's side's radars threaten the arc with their cones", () => {
+    const { controller, mockSilos, mockSams, mockRadars } = createTestFixture();
+    mockSilos.push({
+      isActive: () => true,
+      isInCooldown: () => false,
+      isUnderConstruction: () => false,
+      tile: () => 0,
+    });
+    const enemy = { smallID: () => 99, isFriendly: () => false };
+    mockSams.push({
+      isActive: () => true,
+      owner: () => enemy,
+      tile: () => 50, // (10, 2)
+      level: () => 1,
+      isUnderConstruction: () => false,
+    });
+    const radar = (id: number, tile: number, aim: number, owner = enemy) => ({
+      id: () => id,
+      isActive: () => true,
+      isUnderConstruction: () => false,
+      owner: () => owner,
+      tile: () => tile,
+      level: () => 2,
+      radarAim: () => aim,
+      radarTurnUntil: () => 0,
+    });
+    // The SAM owner's radar cues it, at any distance. Another side's: not.
+    mockRadars.push(radar(7, 54, 254)); // (14, 2) aiming at (14, 12)
+    mockRadars.push(
+      radar(8, 46, 246, { smallID: () => 5, isFriendly: () => false }),
+    );
+    (controller as any).updateNukeTrajectoryPreview(100);
+    const traj = (controller as any).nukeTrajectoryStatic;
+    // SAMs have no range of their own: only the radar's cone.
+    expect(traj.sams).toEqual([{ x: 14, y: 2, r: 12, aim: { x: 14, y: 12 } }]);
   });
 
   test.each([UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRV])(
@@ -876,6 +950,7 @@ describe("BuildPreviewController idle diffing optimization", () => {
       controller,
       mockSilos,
       mockSams,
+      mockRadars,
       updateGhostPreview,
       updateNukeTrajectory,
       stepFrame,
@@ -897,14 +972,16 @@ describe("BuildPreviewController idle diffing optimization", () => {
     expect(updateGhostPreview).toHaveBeenCalledTimes(1);
     expect(updateNukeTrajectory).toHaveBeenCalledTimes(1);
 
-    // New SAM appears on tick while cursor is idle
+    // New SAM, with a radar on its side, appears on tick while cursor is idle
+    const enemy = { smallID: () => 42, isFriendly: () => false };
     mockSams.push({
       isActive: () => true,
-      owner: () => ({ smallID: () => 42 }),
+      owner: () => enemy,
       tile: () => 25,
       level: () => 1,
-      radarLinks: () => 1,
+      isUnderConstruction: () => false,
     });
+    mockRadars.push(enemyRadar(enemy, 54, 254));
     (controller as any).updateNukeTrajectoryPreview(100);
 
     // Step frame while cursor is stationary: trajectory updates, ghost bypassed!
@@ -1084,7 +1161,6 @@ describe("BuildPreviewController 0-allocation mutable render buffer", () => {
       players: () => [],
       units: () => [],
       config: () => ({
-        samRange: () => 10,
         nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,
@@ -1356,7 +1432,6 @@ describe("BuildPreviewController Single-Flight Coalescing Guard with Tile-Change
       players: () => [mockMyPlayer],
       units: () => [],
       config: () => ({
-        samRange: () => 10,
         nukeMagnitudes: () => ({ inner: 5, outer: 10 }),
         nukeAllianceBreakThreshold: () => 100,
         trainStationMaxRange: () => 10,

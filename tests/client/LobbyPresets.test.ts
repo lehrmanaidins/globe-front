@@ -82,7 +82,6 @@ describe("LobbyPresets logic and schema", () => {
     startingGoldValue: 10,
     customAlliances: true,
     customAllianceMinutes: 15,
-    waterNukes: false,
     doomsdayClock: true,
     doomsdayClockSpeed: "fast",
     overtime: true,
@@ -1188,7 +1187,6 @@ describe("SinglePlayerModal preset integration", () => {
     modal.selectedDifficulty = Difficulty.Medium;
     modal.bots = 15;
     modal.infiniteGold = true;
-    modal.waterNukes = true;
     modal.doomsdayClock = true;
     modal.doomsdayClockSpeed = "veryfast";
 
@@ -1204,7 +1202,6 @@ describe("SinglePlayerModal preset integration", () => {
     expect(targetModal.selectedDifficulty).toBe(Difficulty.Medium);
     expect(targetModal.bots).toBe(15);
     expect(targetModal.infiniteGold).toBe(true);
-    expect(targetModal.waterNukes).toBe(true);
     expect(targetModal.doomsdayClock).toBe(true);
     expect(targetModal.doomsdayClockSpeed).toBe("veryfast");
   });

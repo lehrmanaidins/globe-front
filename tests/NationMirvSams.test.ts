@@ -141,7 +141,7 @@ describe("MIRV warheads getting past SAMs", () => {
     const { game, nation, leader } = setupLeader(Difficulty.Hard, {
       sams: false,
     });
-    vi.spyOn(game.config(), "samRange").mockReturnValue(130);
+    vi.spyOn(game.config(), "nationSamThreatRadius").mockReturnValue(130);
     const sam = leader.buildUnit(UnitType.SAMLauncher, game.ref(122, 100), {});
     for (let l = 1; l < level; l++) sam.increaseLevel();
     const leak = mirvLeakShare(game, nation, leader);

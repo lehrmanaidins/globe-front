@@ -114,7 +114,6 @@ function createMockPlayer(
 
 function createMockConfig() {
   return {
-    samRange: () => 120,
     nukeMagnitudes: () => ({ inner: 20, outer: 45 }),
     nukeAllianceBreakThreshold: () => 100,
     trainStationMaxRange: () => 150,

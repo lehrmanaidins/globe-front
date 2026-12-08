@@ -1762,7 +1762,7 @@ export class NationAttackBehavior extends AiAttackBehavior {
           isTraitor: bot.isTraitor(),
           isDisconnectedTeammate: false,
         },
-        defenderHasDefensePost: false,
+        defensePostLevel: 0,
         falloutRatio: null,
         borderSize: 1,
       }).attackerTroopLoss;

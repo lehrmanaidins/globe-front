@@ -23,13 +23,9 @@ import { executeTicks } from "../../util/utils";
 const EQ = 96;
 
 class FlightConfig extends TestConfig {
-  samRangeTiles = 70;
-  maxSamRangeTiles = 150;
-  override samRange(): number {
-    return this.samRangeTiles;
-  }
-  override maxSamRange(): number {
-    return this.maxSamRangeTiles;
+  radarRangeTiles = 150;
+  override radarRange(_level: number): number {
+    return this.radarRangeTiles;
   }
 }
 
@@ -45,7 +41,7 @@ describe("FlightAltitude", () => {
     expect(flightAltitude(UnitType.AtomBomb, 0, 1000)).toBe(0);
     expect(flightAltitude(UnitType.AtomBomb, 1, 1000)).toBe(0);
     expect(flightAltitude(UnitType.AtomBomb, 0.5, 1000)).toBe(apex);
-    // A long flight climbs out of every SAM's reach in mid-course.
+    // A long flight climbs out of every radar's reach in mid-course.
     expect(apex).toBeGreaterThan(150);
     // A short one stays low.
     expect(flightApex(100)).toBeLessThan(40);
@@ -62,7 +58,7 @@ describe("FlightAltitude", () => {
     expect(flightAltitude(UnitType.SAMMissile, 0.5, 200)).toBe(0);
   });
 
-  it("a SAM's reach is a half-ball", () => {
+  it("a radar's reach is a half-ball", () => {
     expect(inSamDome(30 * 30, 40, 50)).toBe(true);
     expect(inSamDome(30 * 30, 41, 50)).toBe(false);
     expect(inSamDome(0, 50, 50)).toBe(true);
@@ -120,28 +116,32 @@ describe("Missiles on a globe map", () => {
     expect(trajectory[trajectory.length - 1]).toBe(target());
   });
 
-  it("is out of reach while it flies above every SAM's dome", () => {
-    // Apex of this 100-tile flight is 30 tiles: above a 10-tile reach.
-    config.maxSamRangeTiles = 10;
+  it("stays targetable all the way: radars decide what is seen", () => {
     const exec = launch();
-    executeTicks(game, 3);
+    executeTicks(game, 25);
     expect(exec.getNuke()!.isTargetable()).toBe(true);
-    executeTicks(game, 22);
-    expect(exec.getNuke()!.isTargetable()).toBe(false);
   });
 
-  function samUnderArc(range: number) {
-    config.samRangeTiles = range;
-    // Two thirds along, where the arc is about 27 tiles up (land: x 75..116).
-    const samTile = game.ref(76, EQ);
+  /**
+   * A radar of the defender's two thirds along, where the arc is about 27
+   * tiles up (land: x 75..116), facing the incoming bomb, `range` tiles
+   * out; and a SAM of theirs beside it.
+   */
+  function radarUnderArc(range: number) {
+    config.radarRangeTiles = range;
+    const radarTile = game.ref(76, EQ);
+    defender.conquer(radarTile);
+    const radar = defender.buildUnit(UnitType.Radar, radarTile, {});
+    radar.aimRadar(game.ref(66, EQ), 0);
+    const samTile = game.ref(80, EQ);
     defender.conquer(samTile);
     const sam = defender.buildUnit(UnitType.SAMLauncher, samTile, {});
     game.addExecution(new SAMLauncherExecution(defender, null, sam));
     return sam;
   }
 
-  it("a SAM under the arc shoots down a bomb inside its dome", () => {
-    samUnderArc(50); // the arc is about 27 up right above it
+  it("a radar under the arc that sees the bomb has the SAM shoot it down", () => {
+    radarUnderArc(50); // the arc is about 27 up right above it
     const exec = launch();
     executeTicks(game, 80);
     expect(exec.isActive()).toBe(false);
@@ -150,10 +150,9 @@ describe("Missiles on a globe map", () => {
     expect(game.hasOwner(target())).toBe(false);
   });
 
-  it("a bomb passing over the dome is out of reach", () => {
-    // A 20-tile dome under a 27-tile arc: no point of the flight is inside,
-    // though the flat map's rule (near launch or target) would allow a shot.
-    const sam = samUnderArc(20);
+  it("a bomb flying over a radar's dome isn't seen", () => {
+    // A 20-tile dome under a 27-tile arc: no point of the flight is inside.
+    const sam = radarUnderArc(20);
     defender.conquer(target());
     const exec = launch();
     executeTicks(game, 80);

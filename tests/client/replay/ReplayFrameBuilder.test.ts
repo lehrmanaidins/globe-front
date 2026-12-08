@@ -415,53 +415,6 @@ describe("ReplayFrameBuilder parity with GameView", () => {
     expect(seen.trailTiles).toBeGreaterThan(0);
   }, 60_000);
 
-  test("water nukes reshape the terrain", async () => {
-    const game = await setup(
-      "big_plains",
-      { infiniteGold: true, instantBuild: true, waterNukes: true },
-      [],
-      undefined,
-      undefined,
-      false,
-    );
-    spawnHuman(game, "alice", 20, 20);
-    const rec = await recordGame(game, {
-      ticks: 200,
-      skipInit: true,
-      cloneFrames: true,
-      keyframeInterval: 40,
-      beforeTick: (g, t) => {
-        const alice = () => g.player("alice");
-        if (t === 3) g.endSpawnPhase();
-        if (t === 5) g.addExecution(conquerDisc("alice", 20, 20, 12));
-        if (t === 10) {
-          g.addExecution(
-            new ConstructionExecution(
-              alice(),
-              UnitType.MissileSilo,
-              g.ref(20, 20),
-            ),
-          );
-        }
-        // Unowned land far away: the crater turns into water.
-        if (t === 14) {
-          g.addExecution(
-            new NukeExecution(
-              UnitType.AtomBomb,
-              alice(),
-              g.ref(150, 150),
-              null,
-            ),
-          );
-        }
-      },
-    });
-    const { seen, baseTerrain } = await expectParity(rec, "big_plains");
-    expect(seen.terrainChanges).toBeGreaterThan(0);
-    expect(seen.nukedTiles).toBeGreaterThan(0);
-    expectSeekParity(rec, baseTerrain, [199, 60, 0, 120, 79, 80, 159]);
-  }, 60_000);
-
   test("railroads", async () => {
     const game = await setup(
       "big_plains",

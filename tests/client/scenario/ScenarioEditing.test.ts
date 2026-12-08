@@ -757,18 +757,12 @@ test("a terrain write over the batch limit goes in several batches", () => {
 });
 
 // Sea structures can't be placed in the editor (they stand on unowned
-// water), so the document checks the other three.
-test("defense posts, radars, launch complexes and sea structures are the structures without levels", async () => {
+// water), so the document checks only defense posts.
+test("defense posts and sea structures are the structures without levels", async () => {
   const { runner } = await engine(newScenarioDocument("Levels", W, H));
   expect(
     Structures.types.filter((t) => !runner.game.unitInfo(t).upgradable),
-  ).toEqual([
-    UnitType.DefensePost,
-    UnitType.Radar,
-    UnitType.Hydrophone,
-    UnitType.OilRig,
-    UnitType.LaunchComplex,
-  ]);
+  ).toEqual([UnitType.DefensePost, UnitType.Hydrophone, UnitType.OilRig]);
 });
 
 test("a port that loses its shore in one batch of a write goes, and undo keeps the ports the write kept", async () => {

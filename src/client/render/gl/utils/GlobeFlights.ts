@@ -7,6 +7,7 @@
 
 import { UnitType } from "@openfront/engine-api/game/GameTypes";
 import { CubeTopology } from "@openfront/engine-lib/game/CubeTopology";
+import { RADAR_CONE_COS2 } from "@openfront/engine-lib/game/Detection";
 import {
   flightAltitude,
   flightGroundLength,
@@ -15,7 +16,7 @@ import {
 } from "@openfront/engine-lib/game/FlightAltitude";
 import { CubeProjection } from "../../../globe/CubeGlobe";
 import type { UnitState } from "../../types";
-import type { SAMInfo } from "./NukeTrajectory";
+import { HORIZON_SLOPE, type SAMInfo } from "./NukeTrajectory";
 
 /** Floats per line-strip vertex: point xyz, neighbour xyz, side, t, distance. */
 export const TRACK_FLOATS = 9;
@@ -146,17 +147,44 @@ export class GlobeTrack {
 }
 
 /**
- * Where a bomb's flight leaves and re-enters every SAM's reach (its altitude
- * above maxSamRange), and where the first hostile SAM's dome catches it, as
- * fractions of the flight, like computeTrajectoryThresholds on a flat map.
+ * Whether radar cover `c` (its lifted dome, and with an aim its 60° cone:
+ * Detection.radarSees) holds something `alt` tiles above `tile`.
+ */
+export function coverHolds(
+  topo: CubeTopology,
+  c: SAMInfo,
+  tile: number,
+  alt: number,
+): boolean {
+  const w = topo.width;
+  const at = c.y * w + c.x;
+  // delta reuses one scratch array: read the first before the second.
+  const d = topo.delta(at, tile);
+  const gx = d[0];
+  const gy = d[1];
+  const distSq = gx * gx + gy * gy;
+  if (!inSamDome(distSq, alt, c.r, HORIZON_SLOPE)) return false;
+  if (c.aim === undefined) return true;
+  const f = topo.delta(at, c.aim.y * w + c.aim.x);
+  const fx = f[0];
+  const fy = f[1];
+  const dot = fx * gx + fy * gy;
+  return dot >= 0 && dot * dot >= RADAR_CONE_COS2 * (fx * fx + fy * fy) * distSq;
+}
+
+/**
+ * Where a bomb's flight leaves and re-enters the reach of the hostile radar
+ * cover it passes under (above the highest of those ranges: all of it if it
+ * passes under none), and where one of those radars first sees it, which
+ * is when the nearest hostile SAM fires (SamDispatch), as fractions of the
+ * flight, like computeTrajectoryThresholds on a flat map.
  */
 export function globeTrajectoryThresholds(
   track: GlobeTrack,
   type: string,
   src: number,
   dst: number,
-  sams: readonly SAMInfo[],
-  maxSamRange: number,
+  covers: readonly SAMInfo[],
 ): {
   tUntargetableStart: number;
   tUntargetableEnd: number;
@@ -164,35 +192,49 @@ export function globeTrajectoryThresholds(
 } {
   const [dx, dy] = track.delta(src, dst);
   const len = flightGroundLength(dx, dy);
-  // Bombs fly apex·4u(1-u): above maxSamRange between the two roots.
+  const w = track.width;
+  const topo = track.topo;
+  const steps = 160;
+  const tiles: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    tiles.push(topo.offset(src, Math.floor(dx * u), Math.floor(dy * u)));
+  }
+  // The cover the track passes under, and the highest any of it reaches.
+  let ceiling = 0;
+  const near = covers.filter((c) => {
+    const at = c.y * w + c.x;
+    const r2 = c.r * c.r;
+    if (!tiles.some((t) => sqDist(topo.delta(at, t)) <= r2)) return false;
+    ceiling = Math.max(ceiling, c.r);
+    return true;
+  });
+  // Bombs fly apex·4u(1-u): above the ceiling between the two roots.
   let tUntargetableStart = -1;
   let tUntargetableEnd = -1;
   const apex = flightAltitude(type, 0.5, len);
-  if (apex > maxSamRange) {
-    const r = Math.sqrt(1 - maxSamRange / apex);
+  if (apex > ceiling) {
+    const r = Math.sqrt(1 - ceiling / apex);
     tUntargetableStart = (1 - r) / 2;
     tUntargetableEnd = (1 + r) / 2;
   }
   let tSamIntercept = 1;
-  if (sams.length > 0) {
-    const w = track.width;
-    const topo = track.topo;
-    const steps = 160;
-    outer: for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      const alt = flightAltitude(type, u, len);
-      if (alt > maxSamRange) continue;
-      const tile = topo.offset(src, Math.floor(dx * u), Math.floor(dy * u));
-      for (const sam of sams) {
-        const d = topo.delta(sam.y * w + sam.x, tile);
-        if (inSamDome(d[0] * d[0] + d[1] * d[1], alt, sam.r)) {
-          tSamIntercept = u;
-          break outer;
-        }
+  outer: for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const alt = flightAltitude(type, u, len);
+    if (alt > ceiling) continue;
+    for (const c of near) {
+      if (coverHolds(topo, c, tiles[i], alt)) {
+        tSamIntercept = u;
+        break outer;
       }
     }
   }
   return { tUntargetableStart, tUntargetableEnd, tSamIntercept };
+}
+
+function sqDist(d: readonly number[]): number {
+  return d[0] * d[0] + d[1] * d[1];
 }
 
 const FLYING: ReadonlySet<string> = new Set([

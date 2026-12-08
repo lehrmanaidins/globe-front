@@ -22,6 +22,11 @@ import {
   wouldNukeBreakAlliance,
 } from "@openfront/engine-lib/execution/NukeAlliance";
 import {
+  detectionRanges,
+  outwardAim,
+  radarWorking,
+} from "@openfront/engine-lib/game/Detection";
+import {
   greatCircleTiles,
   rodDropPlan,
 } from "@openfront/engine-lib/game/Orbit";
@@ -53,7 +58,8 @@ import {
 } from "../Transport";
 import { UIState } from "../UIState";
 import { UserSettings } from "../UserSettings";
-import { GameView } from "../view";
+import { GameView, PlayerView } from "../view";
+import { CoverGhostEvent } from "./SamNetworkController";
 import { seaPlacementMask } from "./SeaPlacementMask";
 
 function requiresMissileSilo(unitType: UnitType | null | undefined): boolean {
@@ -116,7 +122,13 @@ function samArraysEqual(a: readonly SAMInfo[], b: readonly SAMInfo[]): boolean {
   for (let i = 0; i < a.length; i++) {
     const s1 = a[i];
     const s2 = b[i];
-    if (s1.x !== s2.x || s1.y !== s2.y || s1.r !== s2.r) {
+    if (
+      s1.x !== s2.x ||
+      s1.y !== s2.y ||
+      s1.r !== s2.r ||
+      s1.aim?.x !== s2.aim?.x ||
+      s1.aim?.y !== s2.aim?.y
+    ) {
       return false;
     }
   }
@@ -173,7 +185,8 @@ function isGhostDataEqual(
     prev.ownerID !== next.ownerID ||
     prev.upgradeTargetTile !== next.upgradeTargetTile ||
     prev.rangeRadius !== next.rangeRadius ||
-    prev.rangeWarning !== next.rangeWarning
+    prev.rangeWarning !== next.rangeWarning ||
+    prev.radarAim !== next.radarAim
   ) {
     return false;
   }
@@ -323,24 +336,51 @@ function samThreatens(
   );
 }
 
-function collectThreateningSams(
+/**
+ * The radar cover a hostile SAM fires into (SamDispatch: the nearest SAM of
+ * a side fires at whatever its radars see, at any distance): every working
+ * radar of a player that is, or is friendly with, the owner of a finished
+ * SAM that would shoot at me. SAMs have no range of their own, so they add
+ * no cover by themselves.
+ */
+function collectThreateningCover(
   game: GameView,
   myPlayer: NonNullable<ReturnType<GameView["myPlayer"]>>,
   teammateIds: ReadonlySet<number>,
   allyIds: ReadonlySet<number>,
   betrayedIds: ReadonlySet<number>,
 ): SAMInfo[] {
-  const sams: SAMInfo[] = [];
-  const samUnits = game.units(UnitType.SAMLauncher);
-  for (let i = 0; i < samUnits.length; i++) {
-    const s = samUnits[i];
-    if (!samThreatens(s, myPlayer, teammateIds, allyIds, betrayedIds)) {
-      continue;
+  const shooters: PlayerView[] = [];
+  for (const s of game.units(UnitType.SAMLauncher)) {
+    if (s.isUnderConstruction()) continue;
+    if (!samThreatens(s, myPlayer, teammateIds, allyIds, betrayedIds)) continue;
+    const owner = s.owner();
+    if (!shooters.some((o) => o.smallID() === owner.smallID())) {
+      shooters.push(owner);
     }
-    const r = game.config().samRangeWithRadars(s.level(), s.radarLinks());
-    sams.push({ x: game.x(s.tile()), y: game.y(s.tile()), r });
   }
-  return sams;
+  if (shooters.length === 0) return [];
+  const ranges = detectionRanges(game.config());
+  const cover: SAMInfo[] = [];
+  const radars = game
+    .units(UnitType.Radar)
+    .sort((a, b) => a.id() - b.id());
+  for (const radar of radars) {
+    if (!radarWorking(game, radar)) continue;
+    const owner = radar.owner();
+    const cues = shooters.some(
+      (o) => o.smallID() === owner.smallID() || o.isFriendly(owner),
+    );
+    if (!cues) continue;
+    const aim = radar.radarAim()!;
+    cover.push({
+      x: game.x(radar.tile()),
+      y: game.y(radar.tile()),
+      r: ranges.radar(radar.level()),
+      aim: { x: game.x(aim), y: game.y(aim) },
+    });
+  }
+  return cover;
 }
 
 function isTrajectoryEqual(
@@ -912,6 +952,7 @@ export class BuildPreviewController implements Controller {
       this.ghostResolved = false;
       this.resolvedGhostTile = undefined;
       this.lastGhostData = null;
+      this.setCoverGhost(null);
       this.view.updateGhostPreview(null);
       this.clearNukeTrajectory();
       this.clearOrbitPreview();
@@ -943,11 +984,13 @@ export class BuildPreviewController implements Controller {
     const data = this.buildGhostPreviewData(tileRef, rangeWarning);
     if (data === null) {
       this.lastGhostData = null;
+      this.setCoverGhost(null);
       this.prevGhostDataRef = null;
       this.renderedGhostBuffer = null;
       this.view.updateGhostPreview(null);
     } else {
       this.lastGhostData = data;
+      this.setCoverGhost(data);
     }
     // The trajectory target is tracked separately from the ghost tile:
     // impassable terrain voids the ghost but still gets a trajectory arc.
@@ -985,10 +1028,10 @@ export class BuildPreviewController implements Controller {
       this.clearOrbitPreview();
       return;
     }
-    // SAMs that could shoot it down on its way up: any not friendly to me
-    // (SAMLauncherExecution fires at a climbing craft that isn't friendly).
+    // Radar cover hostile SAMs fire into on its way up: any SAM not
+    // friendly to me fires at a climbing craft its side's radars see.
     this.populateAlliesAndTeammates(myPlayer);
-    const sams = collectThreateningSams(
+    const sams = collectThreateningCover(
       this.game,
       myPlayer,
       this.teammateIds,
@@ -1070,7 +1113,7 @@ export class BuildPreviewController implements Controller {
     this.populateAlliesAndTeammates(myPlayer);
     const type = this.ghostUnit!.buildableUnit.type;
     const betrayedIds = this.getBetrayedAllianceIds(type, tileRef);
-    const sams = collectThreateningSams(
+    const sams = collectThreateningCover(
       this.game,
       myPlayer,
       this.teammateIds,
@@ -1140,15 +1183,10 @@ export class BuildPreviewController implements Controller {
 
   private resolveGhostRangeRadius(u: BuildableUnit, at: TileRef): number {
     switch (u.type) {
-      case UnitType.SAMLauncher: {
+      case UnitType.Radar: {
         const level = this.resolveGhostRangeLevel(u) ?? 1;
-        // Its range there, extended by my radars close enough to feed it.
-        return this.game
-          .config()
-          .samRangeWithRadars(level, this.radarsFeeding(at));
+        return this.game.config().radarRange(level);
       }
-      case UnitType.Radar:
-        return this.game.config().radarLinkRange();
       case UnitType.Hydrophone:
         // How far off it hears submarines.
         return this.game.config().hydrophoneRange();
@@ -1159,8 +1197,10 @@ export class BuildPreviewController implements Controller {
         return this.game.config().rodMagnitude().outer;
       case UnitType.Factory:
         return this.game.config().trainStationMaxRange();
-      case UnitType.DefensePost:
-        return this.game.config().defensePostRange();
+      case UnitType.DefensePost: {
+        const level = this.resolveGhostRangeLevel(u) ?? 1;
+        return this.game.config().defensePostRange(level);
+      }
       default:
         return 0;
     }
@@ -1275,6 +1315,7 @@ export class BuildPreviewController implements Controller {
       upgradeTargetTile,
       rangeRadius,
       rangeWarning,
+      radarAim: this.resolveGhostRadarAim(u, upgradeTargetTile, placementTile),
     };
 
     if (
@@ -1284,6 +1325,65 @@ export class BuildPreviewController implements Controller {
       return this.lastGhostData;
     }
     return next;
+  }
+
+  private coverGhostKey = "";
+
+  /**
+   * Tells SamNetworkController about the SAM or radar being placed (or the
+   * radar being upgraded), to draw it in the network it would join.
+   */
+  private setCoverGhost(data: GhostPreviewData | null): void {
+    let ghost: CoverGhostEvent["ghost"] = null;
+    if (data !== null && data.canBuild !== false) {
+      const tile =
+        data.upgradeTargetTile ?? this.game.ref(data.tileX, data.tileY);
+      if (data.ghostType === UnitType.SAMLauncher && !data.canUpgrade) {
+        ghost = { type: UnitType.SAMLauncher, tile, aim: null, level: 1 };
+      } else if (data.ghostType === UnitType.Radar && data.radarAim) {
+        const upgraded = data.canUpgrade
+          ? this.game
+              .units(UnitType.Radar)
+              .find((u) => u.tile() === data.upgradeTargetTile)
+          : undefined;
+        ghost = {
+          type: UnitType.Radar,
+          tile,
+          aim: data.radarAim,
+          level: (upgraded?.level() ?? 0) + 1,
+        };
+      }
+    }
+    const key =
+      ghost === null
+        ? ""
+        : `${ghost.type}/${ghost.tile}/${ghost.aim}/${ghost.level}`;
+    if (key === this.coverGhostKey) return;
+    this.coverGhostKey = key;
+    this.eventBus.emit(new CoverGhostEvent(ghost));
+  }
+
+  /**
+   * Where a radar would face: an upgraded one keeps its aim; a new one faces
+   * outward from my land, as RadarExecution aims it once built.
+   */
+  private resolveGhostRadarAim(
+    u: BuildableUnit,
+    upgradeTargetTile: TileRef | null,
+    placementTile: TileRef,
+  ): number | null {
+    if (u.type !== UnitType.Radar) return null;
+    if (u.canUpgrade !== false) {
+      const aim = this.game.unit(u.canUpgrade)?.radarAim();
+      if (aim !== undefined) return aim;
+    }
+    const me = this.game.myPlayer();
+    if (me === null) return null;
+    return outwardAim(
+      this.game,
+      me.smallID(),
+      upgradeTargetTile ?? placementTile,
+    );
   }
 
   private effectiveBuildableUnit(
@@ -1754,6 +1854,7 @@ export class BuildPreviewController implements Controller {
     this.resolvedGhostTile = undefined;
     this.ghostUnit = null;
     this.lastGhostData = null;
+    this.setCoverGhost(null);
     this.renderedGhostBuffer = null;
     this.resetCursorCaches();
     this.view.updateGhostPreview(null);
@@ -1770,31 +1871,15 @@ export class BuildPreviewController implements Controller {
     if (hadGhost) this.eventBus.emit(new ToggleStructureEvent(null));
   }
 
-  /** My finished radars close enough to feed a SAM at `tile`. */
-  private radarsFeeding(tile: TileRef): number {
-    const me = this.game.myPlayer();
-    if (me === null) return 0;
-    return this.game.nearbyUnits(
-      tile,
-      this.game.config().radarLinkRange(),
-      UnitType.Radar,
-      ({ unit }) =>
-        unit.owner().smallID() === me.smallID() &&
-        unit.isActive() &&
-        !unit.isUnderConstruction(),
-    ).length;
-  }
-
   private resolveGhostRangeLevel(
     buildableUnit: BuildableUnit,
   ): number | undefined {
-    if (buildableUnit.type !== UnitType.SAMLauncher) return undefined;
     if (buildableUnit.canUpgrade !== false) {
       const existing = this.game.unit(buildableUnit.canUpgrade);
       if (existing) {
         return existing.level() + 1;
       } else {
-        console.warn("Failed to find existing SAMLauncher for upgrade");
+        console.warn(`Failed to find existing ${buildableUnit.type} for upgrade`);
       }
     }
     return 1;

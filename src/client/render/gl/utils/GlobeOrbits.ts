@@ -24,7 +24,8 @@ import {
   tileDirection,
 } from "@openfront/engine-lib/game/Orbit";
 import type { NukeTrajectoryData, UnitState } from "../../types";
-import { type GlobeTrack, slerpInto } from "./GlobeFlights";
+import { coverHolds, type GlobeTrack, slerpInto } from "./GlobeFlights";
+import type { SAMInfo } from "./NukeTrajectory";
 
 export type Vec3 = [number, number, number];
 
@@ -223,14 +224,14 @@ export class OrbitTracker {
    * trajectory preview draws it: up its climb from the complex (ring[0]),
    * then a lap of its orbit. It can be shot down only while it climbs, so
    * the climb is the targetable part and the orbit the untargetable one;
-   * tSamIntercept is where the climb first passes over a hostile SAM's
-   * range (SAMLauncherExecution fires at a climbing craft whose tile is in
-   * range). `samples` + 1 points: `climbSamples` of them up the climb.
+   * tSamIntercept is where a hostile radar in `covers` first sees the climb
+   * (the nearest hostile SAM fires then, SamDispatch). `samples` + 1
+   * points: `climbSamples` of them up the climb.
    */
   previewTrajectory(
     ring: readonly number[],
     type: string,
-    sams: readonly { x: number; y: number; r: number }[],
+    covers: readonly SAMInfo[],
     samples: number,
     climbSamples = Math.round(samples * 0.4),
   ): NukeTrajectoryData | null {
@@ -256,18 +257,14 @@ export class OrbitTracker {
     };
 
     let tSamIntercept = 1;
-    const w = track.width;
     for (let j = 0; j <= climbSamples; j++) {
       const s = (end * j) / climbSamples;
       put(j, s, this.climbAltitude(s));
       if (tSamIntercept < 1) continue;
       const tile = ring[Math.floor(s) % n];
-      for (const sam of sams) {
-        const d = track.topo.delta(sam.y * w + sam.x, tile);
-        if (d[0] * d[0] + d[1] * d[1] <= sam.r * sam.r) {
-          tSamIntercept = j / samples;
-          break;
-        }
+      const alt = this.climbAltitude(s);
+      if (covers.some((c) => coverHolds(track.topo, c, tile, alt))) {
+        tSamIntercept = j / samples;
       }
     }
     for (let j = 1; j <= lap; j++) {

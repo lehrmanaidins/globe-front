@@ -48,7 +48,6 @@ const NULLABLE_KEYS = [
   "startingGold",
   "disableAlliances",
   "customAllianceDuration",
-  "waterNukes",
 ] as const satisfies readonly (keyof GameConfig)[];
 
 type NullableKey = (typeof NULLABLE_KEYS)[number];

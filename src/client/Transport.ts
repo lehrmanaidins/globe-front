@@ -198,6 +198,14 @@ export class SendDeleteUnitIntentEvent implements GameEvent {
   constructor(public readonly unitId: number) {}
 }
 
+/** Turn radar `unitId` to face `tile` (it's blind while it turns). */
+export class SendAimRadarIntentEvent implements GameEvent {
+  constructor(
+    public readonly unitId: number,
+    public readonly tile: TileRef,
+  ) {}
+}
+
 export class SendCrowdControlIntentEvent implements GameEvent {
   constructor(
     public readonly effect: CrowdControlGameEffect,
@@ -383,6 +391,10 @@ export class Transport {
 
     this.subscribe(SendDeleteUnitIntentEvent, (e) =>
       this.onSendDeleteUnitIntent(e),
+    );
+
+    this.subscribe(SendAimRadarIntentEvent, (e) =>
+      this.sendIntent({ type: "aim_radar", unitId: e.unitId, tile: e.tile }),
     );
 
     this.subscribe(SendCrowdControlIntentEvent, (e) =>

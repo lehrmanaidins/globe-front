@@ -32,6 +32,8 @@ export class UnitView implements UnitLike {
   public _wasUpdated = true;
   /** A hidden unit (a nuke) the local player's radars don't see now. */
   public _hiddenFromMe = false;
+  /** A nuke the local player has seen: it stays shown until it's gone. */
+  public _seenByMe = false;
   public lastPos: TileRef[] = [];
   /** Long-lived renderer state — mutated in place by update(). */
   public state: UnitState;
@@ -232,13 +234,21 @@ export class UnitView implements UnitLike {
   level(): number {
     return this.state.level;
   }
-  /** SAM launchers: how many of the owner's radars extend its range. */
   isRevealed(): boolean {
     return this.state.revealed;
   }
 
-  radarLinks(): number {
-    return this.state.radarLinks;
+  altitude(): number {
+    return this.state.altitude;
+  }
+
+  /** Radars: the tile they face, or undefined until aimed. */
+  radarAim(): number | undefined {
+    return this.state.radarAim ?? undefined;
+  }
+
+  radarTurnUntil(): number {
+    return this.state.radarTurnUntil;
   }
   hasTrainStation(): boolean {
     return this.state.hasTrainStation;

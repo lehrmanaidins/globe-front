@@ -97,14 +97,14 @@ export function mirvLeakShare(
     let covered = false;
     for (const { unit: sam, distSquared } of game.nearbyUnits(
       tile,
-      config.maxSamRange(),
+      config.nationSamThreatRadius(),
       UnitType.SAMLauncher,
     )) {
       const owner = sam.owner();
       if (owner === attacker || owner.isFriendly(attacker)) continue;
       if (
         distSquared >
-        config.samRangeWithRadars(sam.level(), sam.radarLinks()) ** 2
+        config.nationSamThreatRadius() ** 2
       )
         continue;
       warheadsInRange.set(

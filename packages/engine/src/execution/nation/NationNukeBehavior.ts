@@ -1125,7 +1125,7 @@ export class NationNukeBehavior {
 
         const samRange = this.game
           .config()
-          .samRangeWithRadars(samLevel, sam.unit.radarLinks());
+          .nationSamThreatRadius();
         const distToSam = Math.sqrt(
           this.game.euclideanDistSquared(tile, sam.unit.tile()),
         );

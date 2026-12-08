@@ -2079,15 +2079,6 @@ export class ScenarioEditor extends LitElement {
         ${check("infiniteTroops", "game_settings.infinite_troops")}
         ${check("donateGold", "host_modal.donate_gold")}
         ${check("donateTroops", "host_modal.donate_troops")}
-        <label class="flex items-center gap-2">
-          <input
-            type="checkbox"
-            .checked=${live(config.waterNukes === true)}
-            @change=${(e: Event) =>
-              this.setSetting("waterNukes", target(e).checked || undefined)}
-          />
-          ${translateText("game_settings.water_nukes")}
-        </label>
         <div class="flex items-center gap-2">
           <label class="flex flex-1 items-center gap-2">
             <input

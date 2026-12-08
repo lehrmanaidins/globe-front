@@ -18,7 +18,6 @@ const specialModifierKeys = [
   "isNukesDisabled",
   "isSAMsDisabled",
   "isPeaceTime",
-  "isWaterNukes",
   "isDoomsdayClock",
 ] as const;
 

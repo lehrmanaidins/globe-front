@@ -201,15 +201,16 @@ describe("OrbitTracker", () => {
       expect(path.globe!.dst).toBe(orbit[21]);
     });
 
-    it("marks where a hostile SAM under its climb would shoot it down", () => {
+    it("marks where a hostile radar first sees its climb", () => {
       const t = small();
-      // A SAM 4 tiles from orbit tile 12, reaching 5: in range there.
+      // An all-round radar 4 tiles from orbit tile 12, a half-ball 25
+      // tiles round: the climb passes into it.
       const under = orbit[12];
-      const sam = { x: (under % W) + 4, y: Math.floor(under / W), r: 5 };
+      const radar = { x: (under % W) + 4, y: Math.floor(under / W), r: 25 };
       const path = t.previewTrajectory(
         orbit,
         UnitType.Satellite,
-        [sam],
+        [radar],
         100,
         40,
       )!;
@@ -217,7 +218,7 @@ describe("OrbitTracker", () => {
       expect(path.tSamIntercept).toBeGreaterThan(0);
       // (The climb is sampled evenly along the ground: 40 samples to 21 tiles.)
       expect(path.tSamIntercept).toBeLessThanOrEqual((40 * 13) / 21 / 100);
-      // A SAM out over the orbit can't touch it: it's up by then.
+      // A small radar out under the orbit can't see it: it's up by then.
       const far = orbit[60];
       const high = t.previewTrajectory(
         orbit,

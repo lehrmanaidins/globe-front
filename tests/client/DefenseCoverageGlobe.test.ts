@@ -19,8 +19,7 @@ function angleTiles(ax: number, ay: number, bx: number, by: number): number {
 /** Every atlas tile within range of the post on the sphere sits in a box on its own face. */
 function checkCovered(px: number, py: number): number {
   const { data, count } = defenseCoverageInstances(
-    [{ x: px, y: py, ownerID: 1 }],
-    RANGE,
+    [{ x: px, y: py, ownerID: 1, range: RANGE }],
     proj,
   );
   const boxes = [];
@@ -71,8 +70,7 @@ describe("defense coverage on a globe", () => {
 
   it("keeps one plain box per post on a flat map", () => {
     const { data, count } = defenseCoverageInstances(
-      [{ x: 10, y: 20, ownerID: 3 }],
-      RANGE,
+      [{ x: 10, y: 20, ownerID: 3, range: RANGE }],
       null,
     );
     expect(count).toBe(1);
@@ -88,6 +86,20 @@ describe("defense coverage on a globe", () => {
       0,
       0,
       -1,
+      RANGE,
     ]);
+  });
+
+  it("stamps each post as wide as its level reaches", () => {
+    const { data } = defenseCoverageInstances(
+      [
+        { x: 100, y: 100, ownerID: 3, range: 30 },
+        { x: 100, y: 100, ownerID: 3, range: 50 },
+      ],
+      null,
+    );
+    const at = (i: number, f: number) => data[i * FLOATS_PER_INSTANCE + f];
+    expect([at(0, 3), at(0, 11)]).toEqual([100 - 31, 30]);
+    expect([at(1, 3), at(1, 11)]).toEqual([100 - 51, 50]);
   });
 });

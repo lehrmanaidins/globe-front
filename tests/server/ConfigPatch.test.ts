@@ -54,7 +54,6 @@ const NULLABLE: { [K in keyof GameConfig]?: NonNullable<GameConfig[K]> } = {
   startingGold: 1000,
   disableAlliances: true,
   customAllianceDuration: 5,
-  waterNukes: true,
 };
 
 describe("applyGameConfigPatch", () => {

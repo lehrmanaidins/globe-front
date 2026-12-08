@@ -63,7 +63,9 @@ export class UnitImpl implements Unit {
   // Nuke only
   private _deletionAt: number | null = null;
   private _samLauncherState: SamLauncherState | undefined;
-  private _radarLinks = 0;
+  private _altitude = 0;
+  private _radarAim: TileRef | undefined = undefined;
+  private _radarTurnUntil = 0;
   private _revealedUntil = 0;
   private _descending = false;
   private _orbit: { from: TileRef; toward: TileRef } | undefined = undefined;
@@ -99,13 +101,6 @@ export class UnitImpl implements Unit {
         : 0;
     if (this._type === UnitType.TransportShip) {
       this._transportShipState = { isRetreating: false, troops: 0 };
-    }
-    if (this._type === UnitType.SAMLauncher) {
-      this._samLauncherState = {
-        startRange: this.mg.config().samRange(1),
-        targetLevel: 1,
-        duration: this.mg.config().samUpgradeDuration(),
-      };
     }
     if ("patrolTile" in params) {
       this._warshipState = {
@@ -208,7 +203,9 @@ export class UnitImpl implements Unit {
       targetTile: this.targetTile() ?? undefined,
       missileTimerQueue: this._missileTimerQueue,
       level: this.level(),
-      radarLinks: this._radarLinks,
+      altitude: this._altitude > 0 ? this._altitude : undefined,
+      radarAim: this._radarAim,
+      radarTurnUntil: this._radarTurnUntil > 0 ? this._radarTurnUntil : undefined,
       revealed: this.isRevealed() ? true : undefined,
       descending: this._descending ? true : undefined,
       orbitFrom: this._orbit?.from,
@@ -614,8 +611,27 @@ export class UnitImpl implements Unit {
     return this._samLauncherState;
   }
 
-  radarLinks(): number {
-    return this._radarLinks;
+  altitude(): number {
+    return this._altitude;
+  }
+
+  /** Sent with the unit's next update (it moves when its altitude changes). */
+  setAltitude(alt: number): void {
+    this._altitude = alt;
+  }
+
+  radarAim(): TileRef | undefined {
+    return this._radarAim;
+  }
+
+  radarTurnUntil(): number {
+    return this._radarTurnUntil;
+  }
+
+  aimRadar(aim: TileRef, turnUntil: number): void {
+    this._radarAim = aim;
+    this._radarTurnUntil = turnUntil;
+    this.mg.addUpdate(this.toUpdate());
   }
 
   revealUntil(tick: number): void {
@@ -645,12 +661,6 @@ export class UnitImpl implements Unit {
 
   orbit(): { from: TileRef; toward: TileRef } | undefined {
     return this._orbit;
-  }
-
-  setRadarLinks(links: number): void {
-    if (links === this._radarLinks) return;
-    this._radarLinks = links;
-    this.mg.addUpdate(this.toUpdate());
   }
 
   reloadMissile(): void {
@@ -817,18 +827,7 @@ export class UnitImpl implements Unit {
   }
 
   increaseLevel(): void {
-    if (this._type === UnitType.SAMLauncher) {
-      const currentTick = this.mg.ticks();
-      const currentRange = this.mg
-        .config()
-        .dynamicSamLevelRange(this, currentTick);
-      this._samLauncherState = {
-        upgradeStartTick: currentTick,
-        startRange: currentRange,
-        targetLevel: this._level + 1,
-        duration: this.mg.config().samUpgradeDuration(),
-      };
-    }
+    // A SAM's level adds a missile (SAMs have no range of their own).
     this._level++;
     if (this._type === UnitType.Port) {
       // The new level comes with its health; damage taken stays.
@@ -848,7 +847,7 @@ export class UnitImpl implements Unit {
     if (this._type === UnitType.Port) this._health = toInt(this.maxHealth());
     this._missileTimerQueue = [];
     if (this._type === UnitType.SAMLauncher) {
-      // No upgrade in progress: dynamicSamRange gives samRange(level).
+      // No upgrade in progress.
       this._samLauncherState = undefined;
     }
     // unitCount()/unitsOwned() are level-weighted and memoised on these versions
@@ -947,7 +946,9 @@ export class UnitImpl implements Unit {
       missileTimerQueue: [...this._missileTimerQueue],
       hasTrainStation: this._hasTrainStation,
       level: this._level,
-      radarLinks: this._radarLinks,
+      altitude: this._altitude,
+      radarAim: this._radarAim,
+      radarTurnUntil: this._radarTurnUntil,
       revealedUntil: this._revealedUntil,
       descending: this._descending,
       orbit: this._orbit,
@@ -1004,7 +1005,9 @@ export class UnitImpl implements Unit {
     this._missileTimerQueue = [...s.missileTimerQueue];
     this._hasTrainStation = s.hasTrainStation;
     this._level = s.level;
-    this._radarLinks = s.radarLinks ?? 0;
+    this._altitude = s.altitude ?? 0;
+    this._radarAim = s.radarAim;
+    this._radarTurnUntil = s.radarTurnUntil ?? 0;
     this._revealedUntil = s.revealedUntil ?? 0;
     this._descending = s.descending ?? false;
     this._orbit = s.orbit;
@@ -1066,7 +1069,10 @@ export const UnitSnapshot = snapshotType({
     hasTrainStation: z.boolean(),
     level: zInt(),
     // Missing from snapshots made before radars existed.
-    radarLinks: zInt().optional(),
+    radarLinks: zInt().optional(), // from before SAM range was fixed; unread
+    altitude: zNum().optional(),
+    radarAim: zTile().optional(),
+    radarTurnUntil: zInt().optional(),
     revealedUntil: zInt().optional(),
     descending: z.boolean().optional(),
     orbit: z.object({ from: zTile(), toward: zTile() }).optional(),

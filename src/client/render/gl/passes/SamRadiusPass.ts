@@ -7,22 +7,23 @@
  * overlapping rings. Each circle's visible (uncovered) arcs are emitted
  * as separate instances.
  *
+ * On globe maps the rings give way to each SAM network's reach drawn as one
+ * volume (SamNetworkVolume): SAM domes lifted off the horizon and their
+ * linked radars' cones, unioned.
+ *
  * Colors by ownership relationship:
  *   self  → green  (0, 1, 0)
  *   ally  → yellow (1, 1, 0)
  *   enemy → red    (1, 0, 0)
  */
 
-import type { UnitState } from "../../types";
-import { UT_SAM_LAUNCHER } from "../../types";
+import type { SamCoverShape, UnitState } from "../../types";
 import { DynamicInstanceBuffer } from "../DynamicBuffer";
 import type { RenderSettings } from "../RenderSettings";
 import { GROUND_GRID_VERTS, groundGrid } from "../utils/GlobeUniforms";
 import { createProgram } from "../utils/GlUtils";
-import { samRadarFactor, samRange } from "../utils/NukeTrajectory";
+import { SamNetworkVolume } from "./SamNetworkVolume";
 
-import domeFragSrc from "../shaders/sam-radius/sam-dome.frag.glsl?raw";
-import domeVertSrc from "../shaders/sam-radius/sam-dome.vert.glsl?raw";
 import fragSrc from "../shaders/sam-radius/sam-radius.frag.glsl?raw";
 import vertSrc from "../shaders/sam-radius/sam-radius.vert.glsl?raw";
 
@@ -32,9 +33,6 @@ const TICK_INTERVAL_MS = 100;
 
 // Per-instance: x, y, radius, r, g, b, alpha, arcStart, arcEnd, spin
 const FLOATS_PER_INSTANCE = 10;
-/** Dome instance: x, y, radius, r, g, b, alpha. */
-const DOME_FLOATS = 7;
-
 // Relationship colors
 const COLOR_SELF = [0, 1, 0]; // green
 const COLOR_ALLY = [1, 1, 0]; // yellow
@@ -166,14 +164,10 @@ export class SAMRadiusPass {
   private uOutlineWidth: WebGLUniformLocation;
   private uOutlineSoftness: WebGLUniformLocation;
 
-  // Globe maps: each SAM's reach as a dome over its site.
+  // Globe maps: each SAM network's reach as one volume.
   private globe = false;
-  private domeProgram: WebGLProgram;
-  private domeVao: WebGLVertexArrayObject;
-  private domeBuf: DynamicInstanceBuffer;
-  private domeCount = 0;
-  private uDomeTime: WebGLUniformLocation | null;
-  private uDomeAlpha: WebGLUniformLocation | null;
+  private readonly volume: SamNetworkVolume;
+  private networks: readonly SamCoverShape[] = [];
 
   private settings: RenderSettings;
   private instanceCount = 0;
@@ -265,41 +259,28 @@ export class SAMRadiusPass {
 
     gl.bindVertexArray(null);
 
-    // --- Domes ---
-    this.domeProgram = createProgram(
-      gl,
-      domeVertSrc,
-      domeFragSrc,
-      "SamRadiusPass.dome",
-    );
-    this.uDomeTime = gl.getUniformLocation(this.domeProgram, "uTime");
-    this.uDomeAlpha = gl.getUniformLocation(this.domeProgram, "uAlpha");
-    this.domeVao = gl.createVertexArray()!;
-    gl.bindVertexArray(this.domeVao);
-    const domeQuad = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, domeQuad);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]),
-      gl.STATIC_DRAW,
-    );
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    const domeGlBuf = gl.createBuffer()!;
-    this.domeBuf = new DynamicInstanceBuffer(gl, domeGlBuf, 16, DOME_FLOATS);
-    gl.bindBuffer(gl.ARRAY_BUFFER, domeGlBuf);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, DOME_FLOATS * 4, 0);
-    gl.vertexAttribDivisor(1, 1);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, DOME_FLOATS * 4, 12);
-    gl.vertexAttribDivisor(2, 1);
-    gl.bindVertexArray(null);
+    this.volume = new SamNetworkVolume(gl, mapW);
   }
 
-  /** Globe maps also draw each SAM's reach as a dome. */
+  /** On a globe, SAM networks are drawn as volumes instead of rings. */
   setGlobe(globe: boolean): void {
     this.globe = globe;
+    this.rebuild();
+  }
+
+  /** Every SAM network's reach (SamNetworkController), drawn on a globe. */
+  setNetworks(shapes: readonly SamCoverShape[]): void {
+    this.networks = shapes;
+    this.uploadNetworks();
+  }
+
+  private uploadNetworks(): void {
+    this.volume.update(this.networks, (ownerID) =>
+      this.getSAMColor(
+        ownerID,
+        ownerID === this.localPlayerID || this.allies.has(ownerID),
+      ).slice(),
+    );
   }
 
   /** Set the local player's ID (from ghost preview ownerID). */
@@ -348,6 +329,7 @@ export class SAMRadiusPass {
 
   private rebuild(): void {
     if (this.lastStructures) this.updateStructures(this.lastStructures);
+    this.uploadNetworks();
   }
 
   /** Call with current structures to update SAM positions/radii/colors. */
@@ -368,14 +350,6 @@ export class SAMRadiusPass {
     this.uploadInstances(circles);
   }
 
-  private getSAMBaseGroup(u: UnitState, isFriendly: boolean): number {
-    return this.colorMode === "owner"
-      ? (this.allianceClusters.get(u.ownerID) ?? u.ownerID)
-      : isFriendly
-        ? 0
-        : 1;
-  }
-
   private getSAMColor(ownerID: number, isFriendly: boolean): number[] {
     if (this.colorMode === "owner" && this.paletteData) {
       const off = ownerID * 4;
@@ -393,134 +367,18 @@ export class SAMRadiusPass {
         : COLOR_ENEMY;
   }
 
+  /**
+   * The flat range rings to draw: none. SAMs have no range of their own
+   * (they fire wherever a radar of their side sees, SamDispatch); the
+   * radars' cover is drawn as volumes (setNetworks).
+   */
   private collectSAMCircles(
-    structures: Map<number, UnitState>,
-    continuousTick: number,
+    _structures: Map<number, UnitState>,
+    _continuousTick: number,
   ): SAMCircle[] {
-    const circles: SAMCircle[] = [];
-    const w = this.mapW;
     this.dirtyGroups.clear();
-
-    for (const u of structures.values()) {
-      if (u.unitType !== UT_SAM_LAUNCHER || !u.isActive) continue;
-      const isFriendly =
-        u.ownerID === this.localPlayerID || this.allies.has(u.ownerID);
-      const bg = this.getSAMBaseGroup(u, isFriendly);
-      const startTick = u.samUpgradeStartTick;
-      const duration = u.samUpgradeDuration ?? 0;
-      if (
-        startTick !== null &&
-        continuousTick >= startTick &&
-        continuousTick - startTick < duration
-      ) {
-        this.dirtyGroups.add(bg);
-      }
-    }
-    this.hasUpgradingSAM = this.dirtyGroups.size > 0;
-
-    for (const u of structures.values()) {
-      if (u.unitType !== UT_SAM_LAUNCHER || !u.isActive) continue;
-      const isFriendly =
-        u.ownerID === this.localPlayerID || this.allies.has(u.ownerID);
-      const bg = this.getSAMBaseGroup(u, isFriendly);
-      const color = this.getSAMColor(u.ownerID, isFriendly);
-      const x = u.pos % w;
-      const y = (u.pos - x) / w;
-      this.pushSAMCircles(
-        circles,
-        u,
-        x,
-        y,
-        color,
-        bg,
-        continuousTick,
-        isFriendly,
-        this.dirtyGroups.has(bg),
-      );
-    }
-    return circles;
-  }
-
-  private pushSAMCircles(
-    circles: SAMCircle[],
-    u: UnitState,
-    x: number,
-    y: number,
-    color: number[],
-    baseGroup: number,
-    continuousTick: number,
-    isFriendly: boolean,
-    isGroupUpgrading: boolean,
-  ): void {
-    const startTick = u.samUpgradeStartTick;
-    const duration = u.samUpgradeDuration ?? 0;
-    const radar = samRadarFactor(u.radarLinks);
-    const activeGroup = baseGroup * 2;
-    const previewGroup = baseGroup * 2 + 1;
-
-    if (
-      startTick !== null &&
-      continuousTick >= startTick &&
-      continuousTick - startTick < duration
-    ) {
-      const elapsed = continuousTick - startTick;
-      const progress = Math.max(0, Math.min(1, elapsed / duration));
-      const targetRadius = samRange(u.samUpgradeTargetLevel ?? 0) * radar;
-      const startRange = (u.samUpgradeStartRange ?? 0) * radar;
-      const currentRadius = startRange + (targetRadius - startRange) * progress;
-
-      // Layer 0: Active operating radius
-      circles.push({
-        x,
-        y,
-        radius: currentRadius,
-        r: color[0],
-        g: color[1],
-        b: color[2],
-        alpha: isFriendly ? 1.0 : 0.35,
-        group: activeGroup,
-        spin: isFriendly ? 1.0 : 0.0,
-      });
-      // Layer 1: Target preview network
-      circles.push({
-        x,
-        y,
-        radius: targetRadius,
-        r: color[0],
-        g: color[1],
-        b: color[2],
-        alpha: isFriendly ? 0.35 : 1.0,
-        group: previewGroup,
-        spin: isFriendly ? 0.0 : 1.0,
-      });
-    } else {
-      // Layer 0: Active operating radius
-      circles.push({
-        x,
-        y,
-        radius: samRange(u.level) * radar,
-        r: color[0],
-        g: color[1],
-        b: color[2],
-        alpha: 1.0,
-        group: activeGroup,
-        spin: 1.0,
-      });
-      // Layer 1: Connected static SAM preview network
-      if (isGroupUpgrading) {
-        circles.push({
-          x,
-          y,
-          radius: samRange(u.level) * radar,
-          r: color[0],
-          g: color[1],
-          b: color[2],
-          alpha: isFriendly ? 0.35 : 1.0,
-          group: previewGroup,
-          spin: isFriendly ? 0.0 : 1.0,
-        });
-      }
-    }
+    this.hasUpgradingSAM = false;
+    return [];
   }
 
   private uploadInstances(circles: SAMCircle[]): void {
@@ -568,7 +426,6 @@ export class SAMRadiusPass {
     }
 
     this.instanceCount = count;
-    this.uploadDomes(circles);
     if (count > 0) {
       const gl = this.gl;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuf.buffer);
@@ -582,55 +439,13 @@ export class SAMRadiusPass {
     }
   }
 
-  /** One dome per SAM site: its widest circle (several layers can share a site). */
-  private uploadDomes(circles: SAMCircle[]): void {
-    if (!this.globe) return;
-    const seen = new Map<number, number>();
-    let count = 0;
-    for (const c of circles) {
-      const key = c.y * this.mapW + c.x;
-      const at = seen.get(key);
-      const data = this.domeBuf.float32;
-      if (at !== undefined) {
-        const off = at * DOME_FLOATS;
-        if (c.radius > data[off + 2]) data[off + 2] = c.radius;
-        if (c.alpha > data[off + 6]) data[off + 6] = c.alpha;
-        continue;
-      }
-      this.domeBuf.ensureCapacity(count + 1);
-      const d = this.domeBuf.float32;
-      const off = count * DOME_FLOATS;
-      d[off + 0] = c.x;
-      d[off + 1] = c.y;
-      d[off + 2] = c.radius;
-      d[off + 3] = c.r;
-      d[off + 4] = c.g;
-      d[off + 5] = c.b;
-      d[off + 6] = c.alpha;
-      seen.set(key, count);
-      count++;
-    }
-    this.domeCount = count;
-    if (count > 0) {
-      const gl = this.gl;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.domeBuf.buffer);
-      gl.bufferSubData(
-        gl.ARRAY_BUFFER,
-        0,
-        this.domeBuf.float32,
-        0,
-        count * DOME_FLOATS,
-      );
-    }
-  }
-
   /** Show/hide based on whether build mode is active. */
   setVisible(visible: boolean): void {
     this.visible = visible;
   }
 
   draw(cameraMatrix: Float32Array): void {
-    if (!this.visible || this.instanceCount === 0) return;
+    if (!this.visible) return;
 
     const now = performance.now();
     if (
@@ -662,30 +477,24 @@ export class SAMRadiusPass {
     gl.uniform1f(this.uOutlineWidth, s.outlineWidth);
     gl.uniform1f(this.uOutlineSoftness, s.outlineSoftness);
 
-    gl.bindVertexArray(this.vao);
-    gl.drawArraysInstanced(
-      gl.TRIANGLES,
-      0,
-      GROUND_GRID_VERTS,
-      this.instanceCount,
-    );
-
-    if (this.globe && this.domeCount > 0) {
-      gl.useProgram(this.domeProgram);
-      gl.uniform1f(this.uDomeTime, time);
-      gl.uniform1f(this.uDomeAlpha, 1.0);
-      gl.bindVertexArray(this.domeVao);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.domeCount);
+    if (this.instanceCount > 0) {
+      gl.bindVertexArray(this.vao);
+      gl.drawArraysInstanced(
+        gl.TRIANGLES,
+        0,
+        GROUND_GRID_VERTS,
+        this.instanceCount,
+      );
     }
+
+    if (this.globe) this.volume.draw(time);
   }
 
   dispose(): void {
     const gl = this.gl;
     gl.deleteProgram(this.program);
-    gl.deleteProgram(this.domeProgram);
+    this.volume.dispose();
     this.instanceBuf.dispose();
-    this.domeBuf.dispose();
-    gl.deleteVertexArray(this.domeVao);
     gl.deleteVertexArray(this.vao);
   }
 }

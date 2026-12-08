@@ -121,8 +121,6 @@ function expectOnTrack(runner: GameRunner, ref: Reference): void {
 
 const VARIANTS: [string, Partial<GameConfig>][] = [
   ["free for all", {}],
-  // Water nukes rewrite terrain and the water graph mid-game.
-  ["water nukes", { waterNukes: true }],
   ["teams", { gameMode: GameMode.Team, playerTeams: 2 }],
 ];
 
@@ -198,8 +196,20 @@ describe.each(VARIANTS)("full game snapshots: %s", (_, overrides) => {
       // alive at a tick boundary. BasicExecutions.test.ts covers it directly.
       // CrowdControl needs a crowdControl game; CrowdControlExecution.test.ts.
       // Orbital needs a globe map to launch; OrbitalExecution.test.ts
+      // round-trips it. AimRadar, like Pause, finishes inside init;
+      // Radar.test.ts covers it. MIRV is a removed unit (Config.removedUnits)
+      // kept for old games; StructureExecutions.test.ts round-trips it.
+      // SAMMissile flies only at what a radar's cone sees (SamDispatch), and
+      // no nuke of this game crosses one; StructureExecutions.test.ts
       // round-trips it.
-      const neverStored = new Set(["Pause", "CrowdControl", "Orbital"]);
+      const neverStored = new Set([
+        "Pause",
+        "CrowdControl",
+        "Orbital",
+        "AimRadar",
+        "MIRV",
+        "SAMMissile",
+      ]);
       const missing = EXECUTION_SNAPSHOT_TYPES.map((t) => t.name).filter(
         (name) => !reference.execTypes.has(name) && !neverStored.has(name),
       );

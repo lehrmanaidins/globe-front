@@ -74,7 +74,9 @@ export function unitStateFromUpdate(u: UnitUpdate): UnitState {
     samUpgradeStartRange: u.samUpgrade?.startRange ?? null,
     samUpgradeTargetLevel: u.samUpgrade?.targetLevel ?? null,
     samUpgradeDuration: u.samUpgrade?.duration ?? null,
-    radarLinks: u.radarLinks ?? 0,
+    altitude: u.altitude ?? 0,
+    radarAim: u.radarAim ?? null,
+    radarTurnUntil: u.radarTurnUntil ?? 0,
     revealed: u.revealed ?? false,
     descending: u.descending ?? false,
     orbitFrom: u.orbitFrom ?? null,
@@ -112,7 +114,9 @@ export function applyUnitUpdateInPlace(target: UnitState, u: UnitUpdate): void {
   target.samUpgradeStartRange = u.samUpgrade?.startRange ?? null;
   target.samUpgradeTargetLevel = u.samUpgrade?.targetLevel ?? null;
   target.samUpgradeDuration = u.samUpgrade?.duration ?? null;
-  target.radarLinks = u.radarLinks ?? 0;
+  target.altitude = u.altitude ?? 0;
+  target.radarAim = u.radarAim ?? null;
+  target.radarTurnUntil = u.radarTurnUntil ?? 0;
   target.revealed = u.revealed ?? false;
   target.descending = u.descending ?? false;
   target.orbitFrom = u.orbitFrom ?? null;

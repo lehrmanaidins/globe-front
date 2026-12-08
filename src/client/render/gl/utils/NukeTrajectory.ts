@@ -15,29 +15,29 @@ const TARGETABLE_RANGE = 150;
 const TARGETABLE_RANGE_SQ = TARGETABLE_RANGE * TARGETABLE_RANGE;
 const THRESHOLD_SAMPLES = 32;
 
-// SAM range formula: 150 - 480 / (level + 5)
-const MAX_SAM_RANGE = 150;
-const SAM_RANGE_DIVISOR = 480;
-const SAM_RANGE_OFFSET = 5;
 const SAM_SAFETY_MARGIN = 0.75;
 
-export function samRange(level: number): number {
-  return MAX_SAM_RANGE - SAM_RANGE_DIVISOR / (level + SAM_RANGE_OFFSET);
+/** Config.horizonSlope: how far radar domes lift off the horizon. */
+export const HORIZON_SLOPE = 0.1;
+
+/** A radar's reach at `level`, as Config.radarRange: 150, 225, 262, … up to 300. */
+export function radarRange(level: number): number {
+  const k = Math.max(0, Math.min(16, Math.floor(level) - 1));
+  return (150 * (200 - (100 >> k))) / 100;
 }
 
 /**
- * The share of samRange a SAM reaches with `radars` radars feeding it, as
- * Config.samRadarPct: 1 with none, then 1.5, 1.75, 1.88, … up to 2.
+ * Cover a hostile SAM fires into: a radar's lifted dome and (with `aim`) its
+ * 60° cone. SAMs have no range of their own; the nearest one fires at
+ * whatever a radar of its side sees (SamDispatch). On a flat map these are
+ * plain circles.
  */
-export function samRadarFactor(radars: number): number {
-  const k = Math.max(0, Math.min(16, Math.floor(radars)));
-  return (200 - (100 >> k)) / 100;
-}
-
 export interface SAMInfo {
   x: number;
   y: number;
   r: number;
+  /** The radar's aim tile; absent for an all-round circle. */
+  aim?: { x: number; y: number };
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -194,6 +194,9 @@ export function computeTrajectoryThresholds(
 
   const hasUntargetable = srcDstDistSq > 4 * TARGETABLE_RANGE_SQ;
   const samLen = sams.length;
+  // The farthest any of these reaches, for the per-segment quick out.
+  let maxSamR = 0;
+  for (let s = 0; s < samLen; s++) maxSamR = Math.max(maxSamR, sams[s].r);
 
   let prevX = (cp.p0x + 0.5) | 0;
   let prevY = (cp.p0y + 0.5) | 0;
@@ -297,7 +300,7 @@ export function computeTrajectoryThresholds(
       const segDy = y - prevY;
       const l2 = segDx * segDx + segDy * segDy;
       const invL2 = l2 === 0 ? 0 : 1.0 / l2;
-      const maxDist = Math.sqrt(l2) + MAX_SAM_RANGE + SAM_SAFETY_MARGIN;
+      const maxDist = Math.sqrt(l2) + maxSamR + SAM_SAFETY_MARGIN;
       const maxDSrcSq = maxDist * maxDist;
 
       for (let s = 0; s < samLen; s++) {
@@ -390,13 +393,14 @@ export function buildNukeTrajectory(
   const targetX = Math.round(dstX);
   const targetY = Math.round(dstY);
 
+  // Radars only guide missiles on a globe, where flights have altitude.
   const th = computeTrajectoryThresholds(
     cpRender,
     srcX,
     srcY,
     targetX,
     targetY,
-    sams,
+    sams.filter((s) => s.aim === undefined),
   );
   return { ...cpRender, ...th };
 }
@@ -421,14 +425,7 @@ export function buildGlobeNukeTrajectory(
   const src = srcY * w + srcX;
   const dst = ty * w + tx;
   const type = UnitType.AtomBomb;
-  const th = globeTrajectoryThresholds(
-    track,
-    type,
-    src,
-    dst,
-    sams,
-    MAX_SAM_RANGE,
-  );
+  const th = globeTrajectoryThresholds(track, type, src, dst, sams);
   return {
     p0x: srcX,
     p0y: srcY,

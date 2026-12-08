@@ -364,24 +364,40 @@ export class AttackExecution implements Execution {
     }
   }
 
+  /**
+   * The highest level of `defender`'s finished defense posts whose area
+   * (Config.defensePostRange, wider each level) takes in `tile`; 0 if none.
+   * This runs for every tile of every attack on the map, so it first asks
+   * the grid, without building a result array, whether any post is within
+   * the widest range at all.
+   */
+  private defensePostLevelAt(tile: TileRef, defender: PlayerID): number {
+    const config = this.mg.config();
+    const reach = config.maxDefensePostRange();
+    if (!this.mg.hasUnitNearby(tile, reach, UnitType.DefensePost, defender)) {
+      return 0;
+    }
+    let level = 0;
+    for (const { unit, distSquared } of this.mg.nearbyUnits(
+      tile,
+      reach,
+      UnitType.DefensePost,
+    )) {
+      if (unit.owner().id() !== defender || unit.level() <= level) continue;
+      const range = config.defensePostRange(unit.level());
+      if (distSquared <= range * range) level = unit.level();
+    }
+    return level;
+  }
+
   private attackLogicInput(
     attackTroops: number,
     tile: TileRef,
     borderSize: number,
   ): AttackLogicInput {
     const defender = this.target.isPlayer() ? this.target : null;
-    // Same test as scanning nearbyUnits() for a post owned by the defender
-    // (active, not under construction, within range), without building a
-    // result array per conquered tile — this runs for every tile of every
-    // attack on the map.
-    const defenderHasDefensePost =
-      defender !== null &&
-      this.mg.hasUnitNearby(
-        tile,
-        this.mg.config().defensePostRange(),
-        UnitType.DefensePost,
-        defender.id(),
-      );
+    const defensePostLevel =
+      defender === null ? 0 : this.defensePostLevelAt(tile, defender.id());
     return {
       terrain: this.map.terrainType(tile),
       attackTroops,
@@ -400,7 +416,7 @@ export class AttackExecution implements Execution {
               isDisconnectedTeammate:
                 defender.isDisconnected() && this._owner.isOnSameTeam(defender),
             },
-      defenderHasDefensePost,
+      defensePostLevel,
       falloutRatio: this.mg.hasFallout(tile)
         ? this.mg.numTilesWithFallout() / this.mg.numLandTiles()
         : null,

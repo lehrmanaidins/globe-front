@@ -73,11 +73,19 @@ describe("Aftergame teammate nuking", () => {
   });
 
   describe("SAMTargetingSystem.isValidNukeTarget (intercepting a teammate's nuke)", () => {
+    // A bomb in the air over (1, 1), seen by a radar of p2's beside it.
     function launchNukeNearSam(p1: Player, game: Game) {
-      return p1.buildUnit(UnitType.AtomBomb, game.ref(1, 1), {
+      const p2 = game.players().find((p) => p !== p1)!;
+      p2.buildUnit(UnitType.Radar, game.ref(0, 1), {}).aimRadar(
+        game.ref(5, 1),
+        0,
+      );
+      const bomb = p1.buildUnit(UnitType.AtomBomb, game.ref(1, 1), {
         targetTile: game.ref(3, 1),
         trajectory: [game.ref(1, 1), game.ref(2, 1), game.ref(3, 1)],
       });
+      bomb.setAltitude(2);
+      return bomb;
     }
 
     test("singleplayer: a teammate's SAM does not intercept a teammate's nuke after the game is won", async () => {

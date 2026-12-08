@@ -30,6 +30,7 @@ export interface PlayerLike {
 }
 
 export interface UnitLike {
+  id(): number;
   type(): UnitType;
   owner(): PlayerLike;
   tile(): TileRef;
@@ -39,10 +40,17 @@ export interface UnitLike {
   level(): number;
   /** A hidden unit everyone sees for now (a submarine that just fired). */
   isRevealed(): boolean;
+  /** Height above the ground in tiles: 0 for anything that doesn't fly. */
+  altitude(): number;
+  /** A radar: the tile it faces (undefined for anything else). */
+  radarAim(): TileRef | undefined;
+  /** A radar: the tick it finishes turning to its heading; blind until then. */
+  radarTurnUntil(): number;
 }
 
 export interface GameLike extends GameMap {
   owner(ref: TileRef): PlayerLike | TerraNullius;
+  ticks(): number;
   isSpawnImmunityActive(): boolean;
   isNationSpawnImmunityActive(): boolean;
   anyUnitNearby(

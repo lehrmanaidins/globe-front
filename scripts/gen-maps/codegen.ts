@@ -53,7 +53,6 @@ const modifierKeys = [
   "isNukesDisabled",
   "isSAMsDisabled",
   "isPeaceTime",
-  "isWaterNukes",
   "isDoomsdayClock",
 ];
 

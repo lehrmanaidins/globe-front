@@ -9,6 +9,7 @@ layout(location = 0) in vec2 aCorner;  // unit quad corner, [0,1]²
 layout(location = 1) in vec3 aPost;     // (tileX, tileY, ownerID)
 layout(location = 2) in vec4 aBox;      // (minX, minY, maxX, maxY) in tiles
 layout(location = 3) in vec4 aGlobe;    // post direction xyz, w = face (-1 flat)
+layout(location = 4) in float aRange;   // tiles the post defends (its level's)
 
 uniform vec2 uMapSize;
 
@@ -16,12 +17,14 @@ flat out vec2 vPostCenter;
 flat out float vOwner;
 flat out vec3 vPostDir;
 flat out int vFace;
+flat out float vRange;
 
 void main() {
   vPostCenter = aPost.xy;
   vOwner = aPost.z;
   vPostDir = aGlobe.xyz;
   vFace = int(aGlobe.w);
+  vRange = aRange;
 
   vec2 tilePos = mix(aBox.xy, aBox.zw, aCorner);
 

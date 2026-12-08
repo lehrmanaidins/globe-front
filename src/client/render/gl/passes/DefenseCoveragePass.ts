@@ -43,11 +43,20 @@ import { createProgram, createTexture2D, shaderSrc } from "../utils/GlUtils";
 import { TILE_DEFINES } from "../utils/TileCodec";
 
 /**
- * Per-instance data (11 floats): tileX, tileY, ownerID; the tile box the quad
+ * Per-instance data (12 floats): tileX, tileY, ownerID; the tile box the quad
  * covers (minX, minY, maxX, maxY); the post's direction on the globe (xyz)
- * and the cube face the box lies on (-1 on a flat map).
+ * and the cube face the box lies on (-1 on a flat map); the post's range in
+ * tiles (wider each level, Config.defensePostRange).
  */
-export const FLOATS_PER_INSTANCE = 11;
+export const FLOATS_PER_INSTANCE = 12;
+
+/** A finished defense post to stamp: where, whose, and how far it defends. */
+export interface DefensePostStamp {
+  x: number;
+  y: number;
+  ownerID: number;
+  range: number;
+}
 
 /** Angles sampled around each ring when finding the faces a circle reaches. */
 const RING_SAMPLES = 72;
@@ -60,17 +69,17 @@ const RING_SAMPLES = 72;
  * points inside the circle and taking each face's bounding box of them.
  */
 export function defenseCoverageInstances(
-  posts: readonly { x: number; y: number; ownerID: number }[],
-  range: number,
+  posts: readonly DefensePostStamp[],
   proj: CubeProjection | null,
 ): { data: Float32Array; count: number } {
   const out: number[] = [];
-  const pad = range + 1;
   for (const p of posts) {
+    const range = p.range;
     if (proj === null) {
+      const pad = range + 1;
       out.push(p.x, p.y, p.ownerID);
       out.push(p.x - pad, p.y - pad, p.x + pad, p.y + pad);
-      out.push(0, 0, 0, -1);
+      out.push(0, 0, 0, -1, range);
       continue;
     }
     const c = proj.tileToVec(p.x + 0.5, p.y + 0.5);
@@ -120,7 +129,7 @@ export function defenseCoverageInstances(
         Math.min(x0 + n, Math.ceil(b[2]) + 2),
         Math.min(y0 + n, Math.ceil(b[3]) + 2),
       );
-      out.push(c[0], c[1], c[2], face);
+      out.push(c[0], c[1], c[2], face, range);
     }
   }
   return {
@@ -158,9 +167,8 @@ export class DefenseCoveragePass {
 
   private program: WebGLProgram;
   private uMapSize: WebGLUniformLocation;
-  private uRange: WebGLUniformLocation;
   private proj: CubeProjection | null = null;
-  private posts: readonly { x: number; y: number; ownerID: number }[] = [];
+  private posts: readonly DefensePostStamp[] = [];
 
   private coverageTex: WebGLTexture;
   private fbo: WebGLFramebuffer;
@@ -208,7 +216,6 @@ export class DefenseCoveragePass {
       "DefenseCoveragePass",
     );
     this.uMapSize = gl.getUniformLocation(this.program, "uMapSize")!;
-    this.uRange = gl.getUniformLocation(this.program, "uRange")!;
 
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uTileTex"), 0);
@@ -267,6 +274,9 @@ export class DefenseCoveragePass {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 7 * 4);
     gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 11 * 4);
+    gl.vertexAttribDivisor(4, 1);
     gl.bindVertexArray(null);
   }
 
@@ -304,15 +314,9 @@ export class DefenseCoveragePass {
   }
 
   /** Replace the set of defense posts. No cap. */
-  updateDefensePosts(
-    posts: readonly { x: number; y: number; ownerID: number }[],
-  ): void {
+  updateDefensePosts(posts: readonly DefensePostStamp[]): void {
     this.posts = posts;
-    const { data, count } = defenseCoverageInstances(
-      posts,
-      this.settings.mapOverlay.defensePostRange,
-      this.proj,
-    );
+    const { data, count } = defenseCoverageInstances(posts, this.proj);
     this.count = count;
     this.instanceBuf.ensureCapacity(count);
     this.instanceBuf.float32.set(data);
@@ -395,7 +399,6 @@ export class DefenseCoveragePass {
     // Shared stamp state (uniforms/textures/VAO don't change between blocks).
     gl.useProgram(this.program);
     gl.uniform2f(this.uMapSize, this.mapW, this.mapH);
-    gl.uniform1f(this.uRange, this.settings.mapOverlay.defensePostRange);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tileTex);
     gl.bindVertexArray(this.vao);

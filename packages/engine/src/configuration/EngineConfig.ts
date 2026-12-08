@@ -15,12 +15,16 @@ import { NukeType } from "@openfront/engine-api/StatsSchemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import { exp, log, pow2 } from "@openfront/engine-lib/DetMath";
 import {
+  defensePostDefenseBonus,
+  defensePostSpeedBonus,
+} from "@openfront/engine-lib/game/DefensePost";
+import {
   assertNever,
   sigmoid,
   toInt,
   within,
 } from "@openfront/engine-lib/Util";
-import type { EngineUnitInfo, Game, Player, Unit } from "../game/Game";
+import type { EngineUnitInfo, Game, Player } from "../game/Game";
 
 export interface AttackLogicInput {
   terrain: TerrainType;
@@ -35,8 +39,11 @@ export interface AttackLogicInput {
     /** Defender is disconnected and on the attacker's team. */
     isDisconnectedTeammate: boolean;
   } | null;
-  /** A defense post owned by the defender is in range of the tile. */
-  defenderHasDefensePost: boolean;
+  /**
+   * The highest level of the defender's defense posts whose area takes in
+   * the tile; 0 when none does.
+   */
+  defensePostLevel: number;
   /** Fraction of land tiles with fallout, or null if the tile has no fallout. */
   falloutRatio: number | null;
   /** Tiles on the attack front this tick (plus jitter); fixed for the tick. */
@@ -150,12 +157,14 @@ export class EngineConfig extends Config {
     return 5 - falloutRatio * 2;
   }
 
-  defensePostDefenseBonus(): number {
-    return 5;
+  /** How much bloodier attacking into a defense post of `level`'s area is. */
+  defensePostDefenseBonus(level = 1): number {
+    return defensePostDefenseBonus(level);
   }
 
-  defensePostSpeedBonus(): number {
-    return 3;
+  /** How much slower attacking into a defense post of `level`'s area is. */
+  defensePostSpeedBonus(level = 1): number {
+    return defensePostSpeedBonus(level);
   }
 
   playerTeams(): TeamCountConfig {
@@ -171,9 +180,6 @@ export class EngineConfig extends Config {
   }
   disableNavMesh(): boolean {
     return this._gameConfig.disableNavMesh ?? false;
-  }
-  waterNukes(): boolean {
-    return this._gameConfig.waterNukes ?? false;
   }
   infiniteGold(): boolean {
     return this._gameConfig.infiniteGold;
@@ -574,9 +580,9 @@ export class EngineConfig extends Config {
     const { attackTroops, attacker, defender } = input;
     let { mag, tileCost } = terrainAttackBase(input.terrain);
 
-    if (defender !== null && input.defenderHasDefensePost) {
-      mag *= this.defensePostDefenseBonus();
-      tileCost *= this.defensePostSpeedBonus();
+    if (defender !== null && input.defensePostLevel > 0) {
+      mag *= this.defensePostDefenseBonus(input.defensePostLevel);
+      tileCost *= this.defensePostSpeedBonus(input.defensePostLevel);
     }
     if (input.falloutRatio !== null) {
       const fallout = this.falloutDefenseModifier(input.falloutRatio);
@@ -749,31 +755,6 @@ export class EngineConfig extends Config {
 
   samUpgradeDuration(): number {
     return Math.floor(this.SAMCooldown() / 2);
-  }
-
-  /** A SAM's range at a tick: its level range, extended by its radars. */
-  dynamicSamRange(sam: Unit, currentTick: number): number {
-    return (
-      (this.dynamicSamLevelRange(sam, currentTick) *
-        this.samRadarPct(sam.radarLinks())) /
-      100
-    );
-  }
-
-  /** samRange of the SAM's level, eased across an upgrade; no radar factor. */
-  dynamicSamLevelRange(sam: Unit, currentTick: number): number {
-    const state = sam.samLauncherState();
-    if (state === undefined || state.upgradeStartTick === undefined) {
-      return this.samRange(sam.level());
-    }
-    const duration = state.duration ?? this.samUpgradeDuration();
-    const elapsed = currentTick - state.upgradeStartTick;
-    if (elapsed >= duration) {
-      return this.samRange(state.targetLevel);
-    }
-    const targetRange = this.samRange(state.targetLevel);
-    const diff = targetRange - state.startRange;
-    return state.startRange + (diff * elapsed) / duration;
   }
 
   defaultSamMissileSpeed(): number {

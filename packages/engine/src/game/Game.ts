@@ -320,9 +320,15 @@ export interface Unit extends UnitLike {
   isInCooldown(): boolean;
   missileTimerQueue(): number[];
   samLauncherState(): SamLauncherState | undefined;
-  /** SAMs: how many of the owner's finished radars feed this launcher. */
-  radarLinks(): number;
-  setRadarLinks(links: number): void;
+
+  /** Flying units: height above the ground, in tiles (radars, SAMs). */
+  altitude(): number;
+  setAltitude(alt: number): void;
+
+  /** Radars: the tile they face, and the tick they finish turning there. */
+  radarAim(): TileRef | undefined;
+  radarTurnUntil(): number;
+  aimRadar(aim: TileRef, turnUntil: number): void;
 
   /** Hidden units: seen by everyone until `tick` (a submarine that fired). */
   revealUntil(tick: number): void;
@@ -793,9 +799,6 @@ export interface Game extends GameLike {
   sharedWaterComponents(player: Player): Set<number> | null;
   /** Incremented each time the water navigation graph is rebuilt (e.g. after nuke terrain change). */
   waterGraphVersion(): number;
-
-  /** Queue a land tile for conversion to water (batched every few ticks). Tile must be unowned. */
-  queueWaterConversion(tile: TileRef): void;
 
   /** Queue a tile that was inside a nuke blast radius (for nukeable layer destruction). */
   queueNukeImpact(tile: TileRef): void;

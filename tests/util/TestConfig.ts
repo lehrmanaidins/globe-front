@@ -55,7 +55,7 @@ export class TestConfig extends EngineConfig {
     return 20;
   }
 
-  samRange(level: number): number {
+  nationSamThreatRadius(): number {
     return 20;
   }
 

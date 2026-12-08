@@ -4,7 +4,7 @@ import {
   UnitUpdate,
 } from "@openfront/engine-api/game/GameUpdates";
 
-export const UNIT_UPDATE_STRIDE = 24;
+export const UNIT_UPDATE_STRIDE = 26;
 
 export const OFFSET_ID = 0;
 export const OFFSET_POS = 1;
@@ -27,9 +27,11 @@ export const OFFSET_NUKE_WAIT_TICKS = 17;
 export const OFFSET_PACKED_A = 18;
 export const OFFSET_PACKED_B = 19;
 export const OFFSET_LEVEL = 20;
-export const OFFSET_RADAR_LINKS = 21;
-export const OFFSET_ORBIT_FROM = 22;
-export const OFFSET_ORBIT_TOWARD = 23;
+export const OFFSET_ORBIT_FROM = 21;
+export const OFFSET_ORBIT_TOWARD = 22;
+export const OFFSET_ALTITUDE = 23;
+export const OFFSET_RADAR_AIM = 24;
+export const OFFSET_RADAR_TURN_UNTIL = 25;
 
 // unitType mapping
 export const PACKED_UNIT_TYPES: readonly UnitType[] = [
@@ -290,8 +292,15 @@ export class PackedUnitUpdateDecoder {
   get descending(): boolean {
     return unpackADescending(this.buffer[this.offset + OFFSET_PACKED_A]);
   }
-  get radarLinks(): number {
-    return this.buffer[this.offset + OFFSET_RADAR_LINKS];
+  get altitude(): number {
+    return this.buffer[this.offset + OFFSET_ALTITUDE];
+  }
+  get radarAim(): number | undefined {
+    const v = this.buffer[this.offset + OFFSET_RADAR_AIM];
+    return Number.isNaN(v) ? undefined : v;
+  }
+  get radarTurnUntil(): number {
+    return this.buffer[this.offset + OFFSET_RADAR_TURN_UNTIL];
   }
   get orbitFrom(): number | undefined {
     const v = this.buffer[this.offset + OFFSET_ORBIT_FROM];
@@ -457,7 +466,9 @@ export class PackedUnitUpdateDecoder {
       trainType: this.trainType,
       loaded: this.loaded,
       samUpgrade,
-      radarLinks: this.radarLinks > 0 ? this.radarLinks : undefined,
+      altitude: this.altitude > 0 ? this.altitude : undefined,
+      radarAim: this.radarAim,
+      radarTurnUntil: this.radarTurnUntil > 0 ? this.radarTurnUntil : undefined,
       revealed: this.revealed ? true : undefined,
       descending: this.descending ? true : undefined,
       orbitFrom: this.orbitFrom,
@@ -545,7 +556,10 @@ export function packUnitUpdates(units: UnitUpdate[]): {
     );
     packedUnitUpdates[offset + OFFSET_PACKED_B] = packB(update);
     packedUnitUpdates[offset + OFFSET_LEVEL] = update.level;
-    packedUnitUpdates[offset + OFFSET_RADAR_LINKS] = update.radarLinks ?? 0;
+    packedUnitUpdates[offset + OFFSET_ALTITUDE] = update.altitude ?? 0;
+    packedUnitUpdates[offset + OFFSET_RADAR_AIM] = update.radarAim ?? NaN;
+    packedUnitUpdates[offset + OFFSET_RADAR_TURN_UNTIL] =
+      update.radarTurnUntil ?? 0;
     packedUnitUpdates[offset + OFFSET_ORBIT_FROM] = update.orbitFrom ?? NaN;
     packedUnitUpdates[offset + OFFSET_ORBIT_TOWARD] = update.orbitToward ?? NaN;
 
