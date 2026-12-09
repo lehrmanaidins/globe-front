@@ -50,7 +50,10 @@ export type Intent =
   | ToggleGameStartTimer
   | SetLobbyScenarioIntent
   | CrowdControlIntent
-  | AimRadarIntent;
+  | AimRadarIntent
+  | DeclareWarIntent
+  | PeaceIntent
+  | SharedIntelIntent;
 
 export type AttackIntent = z.infer<typeof AttackIntentSchema>;
 export type CancelAttackIntent = z.infer<typeof CancelAttackIntentSchema>;
@@ -66,6 +69,9 @@ export type EmojiIntent = z.infer<typeof EmojiIntentSchema>;
 export type DonateGoldIntent = z.infer<typeof DonateGoldIntentSchema>;
 export type DonateTroopsIntent = z.infer<typeof DonateTroopIntentSchema>;
 export type EmbargoIntent = z.infer<typeof EmbargoIntentSchema>;
+export type DeclareWarIntent = z.infer<typeof DeclareWarIntentSchema>;
+export type PeaceIntent = z.infer<typeof PeaceIntentSchema>;
+export type SharedIntelIntent = z.infer<typeof SharedIntelIntentSchema>;
 export type BuildUnitIntent = z.infer<typeof BuildUnitIntentSchema>;
 export type UpgradeStructureIntent = z.infer<
   typeof UpgradeStructureIntentSchema
@@ -492,6 +498,25 @@ export const EmbargoIntentSchema = z.object({
   action: z.union([z.literal("start"), z.literal("stop")]),
 });
 
+// Neutral -> war with the target, both ways at once.
+export const DeclareWarIntentSchema = z.object({
+  type: z.literal("declare_war"),
+  targetID: MappedID,
+});
+
+// Offers peace to a player we are at war with; accepts theirs if they offered.
+export const PeaceIntentSchema = z.object({
+  type: z.literal("peace"),
+  targetID: MappedID,
+});
+
+// Allies: request offers (or accepts) shared intelligence; stop drops it.
+export const SharedIntelIntentSchema = z.object({
+  type: z.literal("shared_intel"),
+  targetID: MappedID,
+  action: z.union([z.literal("request"), z.literal("stop")]),
+});
+
 export const EmbargoAllIntentSchema = z.object({
   type: z.literal("embargo_all"),
   action: z.union([z.literal("start"), z.literal("stop")]),
@@ -705,6 +730,9 @@ export const IntentSchema = z.compile(
     SetLobbyScenarioIntentSchema,
     CrowdControlIntentSchema,
     AimRadarIntentSchema,
+    DeclareWarIntentSchema,
+    PeaceIntentSchema,
+    SharedIntelIntentSchema,
   ]),
 );
 

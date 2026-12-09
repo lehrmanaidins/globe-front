@@ -24,7 +24,7 @@ const W = 400;
 const NUKE = 10;
 const RADAR = 11;
 
-function setupView(opts: { allied?: boolean } = {}) {
+function setupView(opts: { allied?: boolean; intel?: boolean } = {}) {
   const game = makeGameView({
     myClientID: "c-me",
     width: W,
@@ -51,6 +51,7 @@ function setupView(opts: { allied?: boolean } = {}) {
           smallID: 1,
           clientID: "c-me",
           allies: opts.allied ? [3] : [],
+          intelPartners: opts.intel ? [3] : [],
         }),
         makePlayerUpdate({ id: "enemy", smallID: 2, clientID: "c-enemy" }),
         makePlayerUpdate({
@@ -58,6 +59,7 @@ function setupView(opts: { allied?: boolean } = {}) {
           smallID: 3,
           clientID: "c-friend",
           allies: opts.allied ? [1] : [],
+          intelPartners: opts.intel ? [1] : [],
         }),
       ];
       gu.playerNameViewData = {
@@ -164,14 +166,18 @@ describe("hidden nukes on the client", () => {
     expect(game.unitStates().has(NUKE)).toBe(true);
   });
 
-  it("an enemy's radar shows me nothing, an ally's does", () => {
+  it("only a shared-intelligence ally's radar shows me nukes", () => {
     const enemyRadar = setupView();
     enemyRadar.step([nuke(300), radar(2, 290)]);
     expect(enemyRadar.game.unitStates().has(NUKE)).toBe(false);
 
     const allyRadar = setupView({ allied: true });
     allyRadar.step([nuke(300), radar(3, 290)]);
-    expect(allyRadar.game.unitStates().has(NUKE)).toBe(true);
+    expect(allyRadar.game.unitStates().has(NUKE)).toBe(false);
+
+    const intelRadar = setupView({ allied: true, intel: true });
+    intelRadar.step([nuke(300), radar(3, 290)]);
+    expect(intelRadar.game.unitStates().has(NUKE)).toBe(true);
   });
 
   it("holds the inbound warning until the nuke is seen", () => {

@@ -57,6 +57,10 @@ const basePlayer: PlayerState = {
   lastDeleteUnitTick: -1,
   allies: [3],
   embargoes: [],
+  wars: [],
+  peaceRequests: [],
+  intelPartners: [],
+  intelRequests: [],
   targets: [],
   outgoingAttacks: [],
   incomingAttacks: [],
@@ -88,6 +92,10 @@ const playerAlternatives: { [K in keyof PlayerFields]: PlayerFields[K] } = {
   lastDeleteUnitTick: 70_000,
   allies: [],
   embargoes: [1, 2, 900],
+  wars: [4, 9],
+  peaceRequests: [9],
+  intelPartners: [3],
+  intelRequests: [5],
   targets: [5],
   outgoingAttacks: [
     {

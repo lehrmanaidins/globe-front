@@ -12,6 +12,12 @@ export class TestConfig extends EngineConfig {
   private _spawnImmunityDuration: number = 0;
   private _nationSpawnImmunityDuration: number = 0;
 
+  // Most tests were written when everyone was hostile by default; tests of
+  // the neutral default use NeutralTestConfig.
+  playersStartAtWar(): boolean {
+    return true;
+  }
+
   // Tests still exercise the removed units' mechanics (hydrogen bombs, MIRVs).
   removedUnits(): readonly UnitType[] {
     return [];
@@ -82,5 +88,12 @@ export class TestConfig extends EngineConfig {
 export class UseRealAttackLogic extends TestConfig {
   attackLogic(input: AttackLogicInput): AttackLogicResult {
     return EngineConfig.prototype.attackLogic.call(this, input);
+  }
+}
+
+/** {@link TestConfig} with the game's own default: players start neutral. */
+export class NeutralTestConfig extends TestConfig {
+  playersStartAtWar(): boolean {
+    return false;
   }
 }

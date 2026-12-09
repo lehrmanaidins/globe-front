@@ -338,6 +338,16 @@ export class MapRenderer {
     this.renderer?.updateSmallPlayerGlow(set);
   }
 
+  /** The fog of war's vision mask (FogOfWar.FogVision), or null = no fog. */
+  updateFogOfWar(
+    mask: Uint8Array | null,
+    cellsW: number,
+    cellsH: number,
+    cell: number,
+  ): void {
+    this.renderer?.updateFogOfWar(mask, cellsW, cellsH, cell);
+  }
+
   // ---- Map layers ----
 
   /** Set up map-layer passes from the loaded layer data. */

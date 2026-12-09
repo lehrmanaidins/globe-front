@@ -15,6 +15,9 @@ import { Game, MutableAlliance, Player } from "./Game";
 export class AllianceImpl implements MutableAlliance {
   private extensionRequestedRequestor_: boolean = false;
   private extensionRequestedRecipient_: boolean = false;
+  private sharesIntel_: boolean = false;
+  private intelRequestedRequestor_: boolean = false;
+  private intelRequestedRecipient_: boolean = false;
 
   private expiresAt_: Tick;
 
@@ -86,6 +89,35 @@ export class AllianceImpl implements MutableAlliance {
     );
   }
 
+  sharesIntel(): boolean {
+    return this.sharesIntel_;
+  }
+
+  intelRequestedBy(player: Player): boolean {
+    return (
+      (this.requestor_ === player && this.intelRequestedRequestor_) ||
+      (this.recipient_ === player && this.intelRequestedRecipient_)
+    );
+  }
+
+  requestIntel(player: Player): void {
+    if (this.sharesIntel_) return;
+    if (this.requestor_ === player) this.intelRequestedRequestor_ = true;
+    else if (this.recipient_ === player) this.intelRequestedRecipient_ = true;
+    else return;
+    if (this.intelRequestedRequestor_ && this.intelRequestedRecipient_) {
+      this.sharesIntel_ = true;
+      this.intelRequestedRequestor_ = false;
+      this.intelRequestedRecipient_ = false;
+    }
+  }
+
+  stopIntel(): void {
+    this.sharesIntel_ = false;
+    this.intelRequestedRequestor_ = false;
+    this.intelRequestedRecipient_ = false;
+  }
+
   public id(): number {
     return this.id_;
   }
@@ -109,6 +141,9 @@ export class AllianceImpl implements MutableAlliance {
       expiresAt: this.expiresAt_,
       extensionRequestedRequestor: this.extensionRequestedRequestor_,
       extensionRequestedRecipient: this.extensionRequestedRecipient_,
+      sharesIntel: this.sharesIntel_,
+      intelRequestedRequestor: this.intelRequestedRequestor_,
+      intelRequestedRecipient: this.intelRequestedRecipient_,
     };
   }
 
@@ -122,12 +157,24 @@ export class AllianceImpl implements MutableAlliance {
     this.expiresAt_ = s.expiresAt;
     this.extensionRequestedRequestor_ = s.extensionRequestedRequestor;
     this.extensionRequestedRecipient_ = s.extensionRequestedRecipient;
+    this.sharesIntel_ = s.sharesIntel;
+    this.intelRequestedRequestor_ = s.intelRequestedRequestor;
+    this.intelRequestedRecipient_ = s.intelRequestedRecipient;
   }
 }
 
 export const AllianceSnapshot = snapshotType({
   name: "Alliance",
-  version: 1,
+  version: 2,
+  migrations: {
+    // v1 had no shared intelligence.
+    1: (d) => ({
+      ...d,
+      sharesIntel: false,
+      intelRequestedRequestor: false,
+      intelRequestedRecipient: false,
+    }),
+  },
   schema: z.object({
     id: zInt(),
     requestor: zPlayerRef(),
@@ -136,6 +183,9 @@ export const AllianceSnapshot = snapshotType({
     expiresAt: zInt(),
     extensionRequestedRequestor: z.boolean(),
     extensionRequestedRecipient: z.boolean(),
+    sharesIntel: z.boolean(),
+    intelRequestedRequestor: z.boolean(),
+    intelRequestedRecipient: z.boolean(),
   }),
 });
 export type AllianceState = z.infer<typeof AllianceSnapshot.schema>;

@@ -15,6 +15,7 @@ import { ConstructionExecutionSnapshot } from "../execution/ConstructionExecutio
 import { CrowdControlExecutionSnapshot } from "../execution/CrowdControlExecution";
 import { DefensePostExecutionSnapshot } from "../execution/DefensePostExecution";
 import { DeleteUnitExecutionSnapshot } from "../execution/DeleteUnitExecution";
+import { DiplomacyExecutionSnapshot } from "../execution/DiplomacyExecution";
 import { DonateGoldExecutionSnapshot } from "../execution/DonateGoldExecution";
 import { DonateTroopsExecutionSnapshot } from "../execution/DonateTroopExecution";
 import { DoomsdayClockExecutionSnapshot } from "../execution/DoomsdayClockExecution";
@@ -85,6 +86,7 @@ export const EXECUTION_SNAPSHOT_TYPES = [
   DonateTroopsExecutionSnapshot,
   DoomsdayClockExecutionSnapshot,
   EmbargoAllExecutionSnapshot,
+  DiplomacyExecutionSnapshot,
   EmbargoExecutionSnapshot,
   EmojiExecutionSnapshot,
   FactoryExecutionSnapshot,

@@ -321,6 +321,8 @@ export interface RenderSettings {
     nukeRadiusAtom: number;
     nukeRadiusHydro: number;
     nukeRadiusMirv: number;
+    /** A rod from god's ground strike. */
+    nukeRadiusRod: number;
     /** Multiplier on the nuke debris sprite count (1 = default scatter). */
     debrisDensity: number;
   };
@@ -432,6 +434,9 @@ export interface RenderSettings {
     animSpeed: number; // breathing animation speed
     gradientInnerEdge: number; // static gradient inner ramp end (0–1)
     gradientSolidEnd: number; // static gradient solid band end (0–1)
+  };
+  fog: {
+    strength: number; // darkness outside the side's sight: 0 = off, 1 = black
   };
   smallPlayerGlow: {
     color: number[]; // RGB, each 0–1

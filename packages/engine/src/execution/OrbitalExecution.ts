@@ -21,6 +21,7 @@ import type {
   SnapshotReader,
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
+import { readyForWar } from "./utils/War";
 
 export type OrbitalType = UnitType.Satellite | UnitType.RodFromGod;
 
@@ -110,6 +111,7 @@ export class OrbitalExecution implements Execution {
   /** A rod: let go from the satellite that passes over the target soonest. */
   private drop(): boolean {
     const target = this.heading;
+    if (!readyForWar(this.mg, this.owner, this.mg.owner(target))) return false;
     const spawn = this.owner.canBuild(UnitType.RodFromGod, target);
     if (spawn === false) return false;
     const sat = this.owner.rodSatellite(target);
@@ -280,7 +282,7 @@ export class OrbitalExecution implements Execution {
         const t = mg.offset(at, dx, dy);
         if (t < 0 || mg.isImpassable(t)) continue;
         const owner = mg.owner(t);
-        if (!owner.isPlayer()) continue;
+        if (!owner.isPlayer() || !this.hits(owner)) continue;
         owner.relinquish(t);
         perPlayer.set(owner, (perPlayer.get(owner) ?? 0) + 1);
       }
@@ -306,6 +308,7 @@ export class OrbitalExecution implements Execution {
     ])) {
       if (SKYBORNE.has(unit.type()) || !unit.isActive()) continue;
       if (mg.euclideanDistSquared(at, unit.tile()) > outer2) continue;
+      if (!this.hits(unit.owner())) continue;
       const friendly = this.owner.isFriendly(unit.owner(), true);
       unit.delete(true, friendly ? undefined : this.owner);
     }
@@ -313,6 +316,11 @@ export class OrbitalExecution implements Execution {
     rod.setReachedTarget();
     rod.delete(false);
     this.active = false;
+  }
+
+  /** A rod harms only its owner's side's enemies (and its owner). */
+  private hits(owner: Player): boolean {
+    return owner === this.owner || this.owner.isHostileTo(owner);
   }
 
   isActive(): boolean {

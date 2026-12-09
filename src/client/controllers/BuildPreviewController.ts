@@ -18,10 +18,6 @@ import {
   UnitType,
 } from "@openfront/engine-api/game/GameTypes";
 import {
-  listNukeBreakAlliance,
-  wouldNukeBreakAlliance,
-} from "@openfront/engine-lib/execution/NukeAlliance";
-import {
   detectionRanges,
   outwardAim,
   radarWorking,
@@ -248,7 +244,11 @@ export function loadedSatellites(
     if (orbitFrom === null || orbitToward === null) continue;
     let ring = satelliteRings.get(sat.id());
     if (ring === undefined) {
-      ring = greatCircleTiles({ cubeFaceSize: () => n }, orbitFrom, orbitToward);
+      ring = greatCircleTiles(
+        { cubeFaceSize: () => n },
+        orbitFrom,
+        orbitToward,
+      );
       satelliteRings.set(sat.id(), ring);
     }
     out.push({ id: sat.id(), ring, at: ring.indexOf(sat.tile()) });
@@ -362,9 +362,7 @@ function collectThreateningCover(
   if (shooters.length === 0) return [];
   const ranges = detectionRanges(game.config());
   const cover: SAMInfo[] = [];
-  const radars = game
-    .units(UnitType.Radar)
-    .sort((a, b) => a.id() - b.id());
+  const radars = game.units(UnitType.Radar).sort((a, b) => a.id() - b.id());
   for (const radar of radars) {
     if (!radarWorking(game, radar)) continue;
     const owner = radar.owner();
@@ -403,9 +401,6 @@ const PLACEMENT_MASK_REFRESH_TICKS = 10;
 export class BuildPreviewController implements Controller {
   /** Current ghost (null when no build type is active). */
   private ghostUnit: { buildableUnit: BuildableUnit } | null = null;
-  private readonly traitorMarkAllySmallIds: Set<number> = new Set();
-  private readonly noMarkAllySmallIds: Set<number> = new Set();
-  private readonly usedSafetyAllies: Set<number> = new Set();
   private readonly teammateIds: Set<number> = new Set();
   private readonly allyIds: Set<number> = new Set();
   private readonly mousePos = { x: 0, y: 0 };
@@ -750,51 +745,11 @@ export class BuildPreviewController implements Controller {
     return false;
   }
 
-  private checkRangeWarning(tileRef: TileRef | undefined): RangeWarning {
-    if (tileRef === undefined || !this.ghostUnit) return "none";
-    const myPlayer = this.game.myPlayer();
-    const nukeType = this.ghostUnit.buildableUnit.type;
-    if (
-      !myPlayer ||
-      (nukeType !== UnitType.AtomBomb && nukeType !== UnitType.HydrogenBomb)
-    ) {
-      return "none";
-    }
-    // Nuking any ally breaks the alliance, but only betraying a connected,
-    // non-traitor ally marks us a traitor (GameImpl.breakAlliance).
-    this.traitorMarkAllySmallIds.clear();
-    this.noMarkAllySmallIds.clear();
-    for (const ally of myPlayer.allies()) {
-      if (ally.isTraitor() || ally.isDisconnected()) {
-        this.noMarkAllySmallIds.add(ally.smallID());
-      } else {
-        this.traitorMarkAllySmallIds.add(ally.smallID());
-      }
-    }
-    const magnitude = this.game.config().nukeMagnitudes(nukeType);
-    const threshold = this.game.config().nukeAllianceBreakThreshold(nukeType);
-    if (
-      wouldNukeBreakAlliance({
-        game: this.game,
-        targetTile: tileRef,
-        magnitude,
-        allySmallIds: this.traitorMarkAllySmallIds,
-        threshold,
-      })
-    ) {
-      return "traitor";
-    }
-    if (
-      wouldNukeBreakAlliance({
-        game: this.game,
-        targetTile: tileRef,
-        magnitude,
-        allySmallIds: this.noMarkAllySmallIds,
-        threshold,
-      })
-    ) {
-      return "breaksAlliance";
-    }
+  /**
+   * A nuke's blast spares allies (and neutrals), so no strike breaks an
+   * alliance any more: there is nothing to warn about.
+   */
+  private checkRangeWarning(_tileRef: TileRef | undefined): RangeWarning {
     return "none";
   }
 
@@ -1162,17 +1117,12 @@ export class BuildPreviewController implements Controller {
     for (const a of myPlayer.allies()) this.allyIds.add(a.smallID());
   }
 
+  /** No strike breaks an alliance (blasts spare allies). */
   private getBetrayedAllianceIds(
-    unitType: UnitType,
-    targetTile: TileRef,
+    _unitType: UnitType,
+    _targetTile: TileRef,
   ): ReadonlySet<number> {
-    if (this.allyIds.size === 0) return EMPTY_ID_SET;
-    return listNukeBreakAlliance({
-      game: this.game,
-      targetTile,
-      magnitude: this.game.config().nukeMagnitudes(unitType),
-      threshold: this.game.config().nukeAllianceBreakThreshold(unitType),
-    });
+    return EMPTY_ID_SET;
   }
 
   private clearNukeTrajectory(): void {
@@ -1632,61 +1582,15 @@ export class BuildPreviewController implements Controller {
     return Math.floor(me.troops() * this.uiState.attackRatio);
   }
 
+  /**
+   * The safety that held back a nuke that would hit a fresh ally. Blasts
+   * spare allies now, so it never has to.
+   */
   private shouldBlockRecentAllyNuke(
-    tile: TileRef,
-    unitType: UnitType,
+    _tile: TileRef,
+    _unitType: UnitType,
   ): boolean {
-    const duration = this.userSettings.nukeAllianceSafetyDuration();
-    if (
-      duration <= 0 ||
-      (unitType !== UnitType.AtomBomb &&
-        unitType !== UnitType.HydrogenBomb &&
-        unitType !== UnitType.MIRV)
-    ) {
-      return false;
-    }
-
-    const alliances = this.game.myPlayer()?.alliances();
-    if (!alliances?.length) return false;
-
-    const currentTick = this.game.ticks();
-    const freshAllies = new Map<number, number>();
-    for (const a of alliances) {
-      if (
-        !this.usedSafetyAllies.has(a.id) &&
-        currentTick - a.createdAt <= duration
-      ) {
-        freshAllies.set(this.game.player(a.other).smallID(), a.id);
-      }
-    }
-    if (freshAllies.size === 0) return false;
-
-    const broken =
-      unitType === UnitType.MIRV
-        ? [this.game.ownerID(tile)]
-        : listNukeBreakAlliance({
-            game: this.game,
-            targetTile: tile,
-            magnitude: this.game.config().nukeMagnitudes(unitType),
-            threshold: this.game.config().nukeAllianceBreakThreshold(unitType),
-          });
-
-    let blocked = false;
-    for (const smallId of broken) {
-      const allianceId = freshAllies.get(smallId);
-      if (allianceId !== undefined) {
-        this.usedSafetyAllies.add(allianceId);
-        blocked = true;
-      }
-    }
-
-    if (blocked) {
-      this.view.triggerBlockedFlash(
-        this.game.x(tile) + 0.5,
-        this.game.y(tile) + 0.5,
-      );
-    }
-    return blocked;
+    return false;
   }
 
   private moveGhost(e: MouseMoveEvent): void {
@@ -1879,7 +1783,9 @@ export class BuildPreviewController implements Controller {
       if (existing) {
         return existing.level() + 1;
       } else {
-        console.warn(`Failed to find existing ${buildableUnit.type} for upgrade`);
+        console.warn(
+          `Failed to find existing ${buildableUnit.type} for upgrade`,
+        );
       }
     }
     return 1;

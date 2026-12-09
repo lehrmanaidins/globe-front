@@ -190,6 +190,18 @@ export class SendEmbargoIntentEvent implements GameEvent {
   ) {}
 }
 
+/** Diplomacy toward one player: war, peace, shared intelligence. */
+export class SendDiplomacyIntentEvent implements GameEvent {
+  constructor(
+    public readonly target: PlayerView,
+    public readonly action:
+      | "declare_war"
+      | "peace"
+      | "intel_request"
+      | "intel_stop",
+  ) {}
+}
+
 export class SendEmbargoAllIntentEvent implements GameEvent {
   constructor(public readonly action: "start" | "stop") {}
 }
@@ -366,6 +378,9 @@ export class Transport {
     );
     this.subscribe(SendQuickChatEvent, (e) => this.onSendQuickChatIntent(e));
     this.subscribe(SendEmbargoIntentEvent, (e) => this.onSendEmbargoIntent(e));
+    this.subscribe(SendDiplomacyIntentEvent, (e) =>
+      this.onSendDiplomacyIntent(e),
+    );
     this.subscribe(SendEmbargoAllIntentEvent, (e) =>
       this.onSendEmbargoAllIntent(e),
     );
@@ -1042,6 +1057,26 @@ export class Transport {
       targetID: event.target.id(),
       action: event.action,
     });
+  }
+
+  private onSendDiplomacyIntent(event: SendDiplomacyIntentEvent) {
+    const targetID = event.target.id();
+    switch (event.action) {
+      case "declare_war":
+        this.sendIntent({ type: "declare_war", targetID });
+        return;
+      case "peace":
+        this.sendIntent({ type: "peace", targetID });
+        return;
+      case "intel_request":
+      case "intel_stop":
+        this.sendIntent({
+          type: "shared_intel",
+          targetID,
+          action: event.action === "intel_request" ? "request" : "stop",
+        });
+        return;
+    }
   }
 
   private onSendEmbargoAllIntent(event: SendEmbargoAllIntentEvent) {

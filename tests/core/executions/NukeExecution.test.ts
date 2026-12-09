@@ -140,7 +140,7 @@ describe("NukeExecution", () => {
     );
   });
 
-  test("nuke should break alliances on launch", async () => {
+  test("a blast next to an ally spares its land and keeps the alliance", async () => {
     const req = player.createAllianceRequest(otherPlayer);
     req!.accept();
 
@@ -158,11 +158,11 @@ describe("NukeExecution", () => {
       new NukeExecution(UnitType.AtomBomb, player, game.ref(85, 85), null),
     );
 
-    game.executeNextTick(); // init
-    game.executeNextTick(); // exec
+    executeTicks(game, 200);
 
-    expect(player.isTraitor()).toBe(true);
-    expect(player.isAlliedWith(otherPlayer)).toBe(false);
+    expect(player.isTraitor()).toBe(false);
+    expect(player.isAlliedWith(otherPlayer)).toBe(true);
+    expect(otherPlayer.numTilesOwned()).toBe(81);
   });
 
   test("AtomBomb detonation emits NUKE_DETONATED to each impacted player", () => {
@@ -258,7 +258,7 @@ describe("NukeExecution", () => {
     displayMessageSpy.mockRestore();
   });
 
-  test("nuke should break alliance when destroying ally's building even with few tiles", async () => {
+  test("an ally's land can't be targeted", async () => {
     const req = player.createAllianceRequest(otherPlayer);
     req!.accept();
 
@@ -276,18 +276,16 @@ describe("NukeExecution", () => {
 
     expect(otherPlayer.units(UnitType.Port)).toHaveLength(1);
 
-    // Nuke targeting the ally's port - this should break alliance
-    // even though the tile count is below threshold
+    // Allies can't strike each other: the launch fizzles.
     game.addExecution(
       new NukeExecution(UnitType.AtomBomb, player, game.ref(50, 50), null),
     );
+    executeTicks(game, 200);
 
-    game.executeNextTick(); // init
-    game.executeNextTick(); // exec
-
-    // Alliance should be broken because we're destroying ally's building
-    expect(player.isTraitor()).toBe(true);
-    expect(player.isAlliedWith(otherPlayer)).toBe(false);
+    expect(player.units(UnitType.AtomBomb)).toHaveLength(0);
+    expect(otherPlayer.units(UnitType.Port)).toHaveLength(1);
+    expect(player.isTraitor()).toBe(false);
+    expect(player.isAlliedWith(otherPlayer)).toBe(true);
   });
 
   test("drainNukeImpacts returns all queued tiles after detonation and empty on subsequent drain", () => {
@@ -603,7 +601,7 @@ describe("NukeExecution kill credit", () => {
     return { g, launcher };
   }
 
-  test("credits only the enemy's units, not the launcher's own or an ally's", async () => {
+  test("sinks the launcher's own and the enemy's units, spares an ally's, credits the enemy's", async () => {
     const { g, launcher } = await nukeGame(GameMode.FFA, [
       new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
       new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
@@ -629,13 +627,13 @@ describe("NukeExecution kill credit", () => {
     executeTicks(g, 200);
 
     expect(launcher.units(UnitType.Warship)).toHaveLength(0);
-    expect(ally.units(UnitType.Warship)).toHaveLength(0);
+    expect(ally.units(UnitType.Warship)).toHaveLength(1);
     expect(enemy.units(UnitType.Warship)).toHaveLength(0);
     expect(launcher.isAlliedWith(ally)).toBe(true);
     expect(warshipsDestroyed(g, launcher)).toBe(1n);
   });
 
-  test("does not credit teammates' units, even a disconnected teammate's", async () => {
+  test("spares teammates' units, even a disconnected teammate's", async () => {
     const { g, launcher } = await nukeGame(GameMode.Team, [
       new PlayerInfo(
         "launcher",
@@ -680,62 +678,48 @@ describe("NukeExecution kill credit", () => {
     );
     executeTicks(g, 200);
 
-    expect(mate.units(UnitType.Warship)).toHaveLength(0);
-    expect(afk.units(UnitType.Warship)).toHaveLength(0);
+    expect(mate.units(UnitType.Warship)).toHaveLength(1);
+    expect(afk.units(UnitType.Warship)).toHaveLength(1);
     expect(enemy.units(UnitType.Warship)).toHaveLength(0);
     expect(warshipsDestroyed(g, launcher)).toBe(1n);
   });
 });
 
-describe("NukeExecution alliance break threshold", () => {
-  // Uses the real nukeAllianceBreakThreshold. Inner and outer radii are equal,
-  // so every tile in the blast weighs 1.
-  async function allianceWithTiles(
-    nukeType: UnitType.AtomBomb | UnitType.HydrogenBomb,
-    tileCount: number,
-  ) {
-    const g = await setup("big_plains", { infiniteGold: true }, [
-      new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
-      new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
-    ]);
-    (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
-      inner: 50,
-      outer: 50,
-    }));
-    const launcher = g.player("launcher_id");
-    const ally = g.player("ally_id");
-    launcher.conquer(g.ref(1, 1));
-    launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 1), {});
-    launcher.createAllianceRequest(ally)!.accept();
-
-    // A 20-wide strip around the target, all within the blast radius.
-    for (let i = 0; i < tileCount; i++) {
-      ally.conquer(g.ref(90 + (i % 20), 90 + Math.floor(i / 20)));
-    }
-
-    g.addExecution(
-      new NukeExecution(nukeType, launcher, g.ref(100, 100), null),
-    );
-    g.executeNextTick(); // init
-    g.executeNextTick(); // launch
-    return { launcher, ally };
-  }
-
-  test.each([
-    [UnitType.AtomBomb, 150],
-    [UnitType.HydrogenBomb, 1000],
-  ] as const)("%s keeps the alliance at %i allied tiles", async (type, n) => {
-    const { launcher, ally } = await allianceWithTiles(type, n);
-    expect(launcher.isAlliedWith(ally)).toBe(true);
-    expect(launcher.isTraitor()).toBe(false);
-  });
-
+describe("NukeExecution next to an ally", () => {
+  // Inner and outer radii are equal, so every tile in the blast is hit.
   test.each([
     [UnitType.AtomBomb, 151],
     [UnitType.HydrogenBomb, 1001],
-  ] as const)("%s breaks the alliance at %i allied tiles", async (type, n) => {
-    const { launcher, ally } = await allianceWithTiles(type, n);
-    expect(launcher.isAlliedWith(ally)).toBe(false);
-    expect(launcher.isTraitor()).toBe(true);
-  });
+  ] as const)(
+    "%s spares %i allied tiles in the blast and keeps the alliance",
+    async (nukeType, tileCount) => {
+      const g = await setup("big_plains", { infiniteGold: true }, [
+        new PlayerInfo("launcher", PlayerType.Human, "c1", "launcher_id"),
+        new PlayerInfo("ally", PlayerType.Human, "c2", "ally_id"),
+      ]);
+      (g.config() as TestConfig).nukeMagnitudes = vi.fn(() => ({
+        inner: 50,
+        outer: 50,
+      }));
+      const launcher = g.player("launcher_id");
+      const ally = g.player("ally_id");
+      launcher.conquer(g.ref(1, 1));
+      launcher.buildUnit(UnitType.MissileSilo, g.ref(1, 1), {});
+      launcher.createAllianceRequest(ally)!.accept();
+
+      // A 20-wide strip around the target, all within the blast radius.
+      for (let i = 0; i < tileCount; i++) {
+        ally.conquer(g.ref(90 + (i % 20), 90 + Math.floor(i / 20)));
+      }
+
+      g.addExecution(
+        new NukeExecution(nukeType, launcher, g.ref(100, 100), null),
+      );
+      executeTicks(g, 400);
+
+      expect(ally.numTilesOwned()).toBe(tileCount);
+      expect(launcher.isAlliedWith(ally)).toBe(true);
+      expect(launcher.isTraitor()).toBe(false);
+    },
+  );
 });

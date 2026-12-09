@@ -77,6 +77,7 @@ const my = {
   type: () => PlayerType.Human,
   clientID: () => "client-1",
   isLobbyCreator: () => false,
+  isAlliedWith: () => false,
 } as unknown as PlayerView;
 
 const other = {
@@ -221,6 +222,7 @@ describe("PlayerPanel - action buttons follow PlayerActions capability flags", (
         canSendAllianceRequest: true,
         canDonateGold: true,
         canDonateTroops: true,
+        canDeclareWar: true,
       },
     };
 
@@ -236,6 +238,7 @@ describe("PlayerPanel - action buttons follow PlayerActions capability flags", (
     expect(labels).not.toContain("player_panel.start_trade");
     expect(labels).toContain("player_panel.break_alliance");
     expect(labels).toContain("player_panel.send_alliance");
+    expect(labels).toContain("player_panel.declare_war");
   });
 
   test("no capability flags renders only chat and the start-trade toggle", () => {

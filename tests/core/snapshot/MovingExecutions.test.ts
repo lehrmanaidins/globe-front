@@ -189,6 +189,7 @@ describe("snapshot: warships and trade ships", () => {
     const src = p2.buildUnit(UnitType.Port, game.ref(coastX, 1), {});
     const dst = p3.buildUnit(UnitType.Port, game.ref(coastX, 14), {});
     p1.buildUnit(UnitType.Port, game.ref(coastX, 8), {});
+    game.makePeace(p2, p3); // No trade at war.
     game.addExecution(new TradeShipExecution(p2, src, dst));
     await expectSnapshotRoundTrip(game, MAP, 4);
     const ship = p2.units(UnitType.TradeShip)[0];
@@ -265,6 +266,7 @@ describe("snapshot: long voyages", () => {
     };
     const src = port(a, 539, 380);
     const dst = port(b, 832, 341);
+    game.makePeace(a, b); // No trade at war.
     game.addExecution(new TradeShipExecution(a, src, dst));
     executeTicks(game, 30);
     expect(a.units(UnitType.TradeShip)).toHaveLength(1);

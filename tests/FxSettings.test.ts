@@ -5,6 +5,7 @@ import {
   UT_ATOM_BOMB,
   UT_HYDROGEN_BOMB,
   UT_MIRV_WARHEAD,
+  UT_ROD_FROM_GOD,
   UT_WARSHIP,
 } from "../src/client/render/types";
 
@@ -14,9 +15,11 @@ describe("nukeExplosionRadius", () => {
     fx.nukeRadiusAtom = 11;
     fx.nukeRadiusHydro = 22;
     fx.nukeRadiusMirv = 33;
+    fx.nukeRadiusRod = 44;
     expect(nukeExplosionRadius(fx, UT_ATOM_BOMB)).toBe(11);
     expect(nukeExplosionRadius(fx, UT_HYDROGEN_BOMB)).toBe(22);
     expect(nukeExplosionRadius(fx, UT_MIRV_WARHEAD)).toBe(33);
+    expect(nukeExplosionRadius(fx, UT_ROD_FROM_GOD)).toBe(44);
   });
 
   test("is undefined for non-nuke units", () => {

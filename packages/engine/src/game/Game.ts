@@ -222,6 +222,15 @@ export interface MutableAlliance extends Alliance {
   onlyOneAgreedToExtend(): boolean;
 
   agreedToExtend(player: Player): boolean;
+
+  /** Shared intelligence: each side also sees the other's secret units. */
+  sharesIntel(): boolean;
+  /** Whether `player` has offered shared intelligence (and it isn't on yet). */
+  intelRequestedBy(player: Player): boolean;
+  /** Records `player`'s offer; both offers on turn it on. */
+  requestIntel(player: Player): void;
+  /** Back to a plain alliance; clears both offers. */
+  stopIntel(): void;
 }
 
 export function isUnit(unit: unknown): unit is Unit {
@@ -565,6 +574,27 @@ export interface Player extends PlayerLike {
   endTemporaryEmbargo(other: Player): void;
   canTrade(other: Player): boolean;
 
+  // War and peace. Every pair of nations starts neutral: neither may fight
+  // the other. War is declared by either side and holds both ways; it ends
+  // when one side's peace offer is accepted by the other. Tribes are at war
+  // with everyone, and rival teams with each other, always.
+  isAtWarWith(other: Player): boolean;
+  /** Players this one is at war with by declaration. */
+  wars(): Player[];
+  /** May fight `other`: at war, a tribe on either side, or rival teams. */
+  isHostileTo(other: Player): boolean;
+  canDeclareWar(other: Player): boolean;
+  declareWar(other: Player): void;
+  /** Whether this player has offered `other` peace. */
+  hasOfferedPeaceTo(other: Player): boolean;
+  /** Offers peace, or makes it if `other` already offered. */
+  requestPeace(other: Player): void;
+  /** Teammates, or allies who agreed to share intelligence. */
+  sharesIntelWith(other: Player): boolean;
+  /** Offers shared intelligence to an ally, or accepts theirs. */
+  requestSharedIntel(other: Player): void;
+  stopSharedIntel(other: Player): void;
+
   // Attacking.
   canAttack(tile: TileRef): boolean;
   canAttackPlayer(player: Player, treatAFKFriendly?: boolean): boolean;
@@ -638,6 +668,10 @@ export interface Game extends GameLike {
    */
   createAlliance(requestor: Player, recipient: Player): MutableAlliance;
   expireAlliance(alliance: Alliance): void;
+
+  // War and peace (see Player.isAtWarWith)
+  declareWar(declarer: Player, target: Player): void;
+  makePeace(a: Player, b: Player): void;
 
   // Immunity timer
   isSpawnImmunityActive(): boolean;

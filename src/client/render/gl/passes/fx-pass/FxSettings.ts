@@ -7,8 +7,20 @@ import {
   UT_ATOM_BOMB,
   UT_HYDROGEN_BOMB,
   UT_MIRV_WARHEAD,
+  UT_ROD_FROM_GOD,
 } from "../../../types";
 import type { RenderSettings } from "../../RenderSettings";
+
+/** Which sprites a draw call covers (the shader's uLayer). */
+export const FxSpriteLayer = {
+  /** Every sprite, flat: a flat map. */
+  All: 0,
+  /** Only those painted on the ground: a globe's face renders. */
+  Ground: 1,
+  /** Only the billboards, placed through the globe camera. */
+  Billboard: 2,
+} as const;
+export type FxSpriteLayer = (typeof FxSpriteLayer)[keyof typeof FxSpriteLayer];
 
 /**
  * Visual explosion radius (shockwave / debris scatter — not the gameplay
@@ -25,6 +37,8 @@ export function nukeExplosionRadius(
       return fx.nukeRadiusHydro;
     case UT_MIRV_WARHEAD:
       return fx.nukeRadiusMirv;
+    case UT_ROD_FROM_GOD:
+      return fx.nukeRadiusRod;
     default:
       return undefined;
   }

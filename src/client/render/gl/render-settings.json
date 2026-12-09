@@ -276,6 +276,7 @@
     "nukeRadiusAtom": 70,
     "nukeRadiusHydro": 160,
     "nukeRadiusMirv": 70,
+    "nukeRadiusRod": 40,
     "debrisDensity": 1
   },
   "nukeTrajectory": {
@@ -386,6 +387,9 @@
     "animSpeed": 0.008,
     "gradientInnerEdge": 0.01,
     "gradientSolidEnd": 0.1
+  },
+  "fog": {
+    "strength": 0.3
   },
   "smallPlayerGlow": {
     "color": [1.0, 0.12, 0.1],

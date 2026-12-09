@@ -31,6 +31,7 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { AttackExecution } from "./AttackExecution";
+import { readyForWar } from "./utils/War";
 
 const malusForRetreat = 25;
 
@@ -94,6 +95,21 @@ export class TransportShipExecution implements Execution {
       return;
     }
 
+    if (this.target === this.attacker) {
+      this.active = false;
+      return;
+    }
+
+    // Neutral players can't be invaded: a nation declares war first, a
+    // human is told to.
+    if (
+      !readyForWar(this.mg, this.attacker, this.target) ||
+      (this.target.isPlayer() && !this.attacker.canAttackPlayer(this.target))
+    ) {
+      this.active = false;
+      return;
+    }
+
     if (this.target.isPlayer()) {
       const targetPlayer = this.target as Player;
       if (
@@ -102,16 +118,6 @@ export class TransportShipExecution implements Execution {
       ) {
         this.rejectIncomingAllianceRequests(targetPlayer);
       }
-    }
-
-    if (this.target === this.attacker) {
-      this.active = false;
-      return;
-    }
-
-    if (this.target.isPlayer() && !this.attacker.canAttackPlayer(this.target)) {
-      this.active = false;
-      return;
     }
 
     this.troops ??= this.mg
@@ -272,6 +278,17 @@ export class TransportShipExecution implements Execution {
               { troops: renderTroops(deaths) },
             );
           }
+          return;
+        }
+        if (
+          this.target.isPlayer() &&
+          !this.attacker.isFriendly(this.target) &&
+          !this.attacker.canAttackPlayer(this.target)
+        ) {
+          // Peace was made on the way: the troops go home, no land taken.
+          this.attacker.addTroops(this.boat.troops());
+          this.boat.delete(false);
+          this.active = false;
           return;
         }
         this.attacker.conquer(this.dst);

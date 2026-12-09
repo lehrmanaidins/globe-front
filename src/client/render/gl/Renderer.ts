@@ -48,6 +48,7 @@ import {
 } from "./passes/DefenseCoveragePass";
 import { FalloutBloomPass } from "./passes/FalloutBloomPass";
 import { FalloutLightPass } from "./passes/FalloutLightPass";
+import { FogPass } from "./passes/FogPass";
 import { FxPass } from "./passes/fx-pass";
 import { type FaceRender, GlobePass } from "./passes/GlobePass";
 import { LightmapPass } from "./passes/LightmapPass";
@@ -57,7 +58,6 @@ import { NamePass } from "./passes/name-pass";
 import { NightCompositePass } from "./passes/NightCompositePass";
 import { NukeTelegraphPass } from "./passes/NukeTelegraphPass";
 import { NUM_SEGMENTS, NukeTrajectoryPass } from "./passes/NukeTrajectoryPass";
-import { radarRange, type SAMInfo } from "./utils/NukeTrajectory";
 import { OrbitPass } from "./passes/OrbitPass";
 import { PointLightPass } from "./passes/PointLightPass";
 import { RailroadPass } from "./passes/RailroadPass";
@@ -101,6 +101,7 @@ import {
   type GPUResources,
 } from "./utils/GpuResources";
 import { HeatManager } from "./utils/HeatManager";
+import { radarRange, type SAMInfo } from "./utils/NukeTrajectory";
 
 /** Ghost types that trigger SAM radius overlay (matches upstream SAMRadiusLayer). */
 const SAM_RADIUS_GHOST_TYPES = new Set([
@@ -178,6 +179,7 @@ export class GPURenderer {
   private coordinateGridPass: CoordinateGridPass;
   private spawnOverlayPass: SpawnOverlayPass;
   private smallPlayerGlowPass: SmallPlayerGlowPass;
+  private fogPass: FogPass;
   private inSpawnPhase = false;
 
   // Globe view (null = flat map). The flat pipeline draws each visible cube
@@ -531,6 +533,8 @@ export class GPURenderer {
       this.res.tileTex,
       this.settings.smallPlayerGlow,
     );
+
+    this.fogPass = new FogPass(gl, mapW, mapH, this.settings.fog);
 
     // --- Trail (needs trailTex, paletteTex, effectTex) ---
     this.trailPass = new TrailPass(
@@ -1321,11 +1325,11 @@ export class GPURenderer {
           : data.reach !== undefined
             ? null // a rod ghost no satellite can fire at the cursor
             : this.orbits.previewTrajectory(
-              data.ring,
-              data.unitType,
-              data.sams,
-              NUM_SEGMENTS,
-            ),
+                data.ring,
+                data.unitType,
+                data.sams,
+                NUM_SEGMENTS,
+              ),
     );
   }
 
@@ -1340,6 +1344,15 @@ export class GPURenderer {
 
   updateSmallPlayerGlow(set: Uint8Array | null): void {
     this.smallPlayerGlowPass.update(set);
+  }
+
+  updateFogOfWar(
+    mask: Uint8Array | null,
+    cellsW: number,
+    cellsH: number,
+    cell: number,
+  ): void {
+    this.fogPass.update(mask, cellsW, cellsH, cell);
   }
 
   // ---------------------------------------------------------------------------
@@ -1825,6 +1838,8 @@ export class GPURenderer {
     if (pe.railroad) this.railroadPass.draw(cam, zoom);
     if (pe.unit) this.unitPass.drawGround(cam);
     if (pe.falloutBloom) this.bloomPass.draw(cam, this.frameTick);
+    // Fog of war: over the land and borders, under everything on them.
+    if (surface && !this.altView) this.fogPass.draw(cam);
     // Drawn over the globe, so face edges never clip them.
     if (billboard) this.samRadiusPass.draw(cam);
     if (billboard) this.rangeCirclePass.draw(cam);
@@ -1860,12 +1875,13 @@ export class GPURenderer {
 
     if (pe.fx && surface) {
       this.fxPass.tick();
-      // A globe's transport target rings go over the sphere (below), not
-      // onto the faces, where a face edge would cut them.
-      this.fxPass.draw(cam, zoom, !this.globe);
+      // A globe's transport target rings and upright sprites go over the
+      // sphere (below), not onto the faces, where a face edge would cut them
+      // and each face would turn them its own way.
+      this.fxPass.draw(cam, zoom, this.globe !== null);
     }
     if (billboard && this.globe && settingsPe.fx) {
-      this.fxPass.drawAttackRings(cam, zoom);
+      this.fxPass.drawOverGlobe(cam, zoom);
     }
 
     // Grid shows on either trigger; names hide only under alt-view (space
@@ -2001,6 +2017,7 @@ export class GPURenderer {
     this.coordinateGridPass.dispose();
     this.spawnOverlayPass.dispose();
     this.smallPlayerGlowPass.dispose();
+    this.fogPass.dispose();
     this.railroadPass.dispose();
     this.rangeCirclePass.dispose();
     this.samRadiusPass.dispose();

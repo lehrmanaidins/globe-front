@@ -485,6 +485,19 @@ export interface PlayerInteraction {
   canDonateGold: boolean;
   canDonateTroops: boolean;
   canEmbargo: boolean;
+  /** At war: either side may fight the other. */
+  atWar: boolean;
+  canDeclareWar: boolean;
+  /** At war and no peace offered to them yet (accepts theirs, if they offered). */
+  canRequestPeace: boolean;
+  /** They have offered us peace. */
+  peaceOffered: boolean;
+  /** Allies who share intelligence (secret units too). */
+  sharesIntel: boolean;
+  /** Allied, not sharing intelligence, no offer of ours pending. */
+  canRequestIntel: boolean;
+  /** They have offered us shared intelligence. */
+  intelOffered: boolean;
   allianceInfo?: AllianceInfo;
 }
 
@@ -518,6 +531,10 @@ export enum MessageType {
   DONATION_RECEIVED,
   CHAT,
   RENEW_ALLIANCE,
+  WAR_DECLARED,
+  PEACE_REQUEST,
+  PEACE_MADE,
+  SHARED_INTEL,
 }
 
 // Message categories used for filtering events in the EventsDisplay
@@ -550,6 +567,10 @@ export const MESSAGE_TYPE_CATEGORIES: Record<MessageType, MessageCategory> = {
   [MessageType.ALLIANCE_BROKEN]: MessageCategory.ALLIANCE,
   [MessageType.ALLIANCE_EXPIRED]: MessageCategory.ALLIANCE,
   [MessageType.RENEW_ALLIANCE]: MessageCategory.ALLIANCE,
+  [MessageType.WAR_DECLARED]: MessageCategory.ALLIANCE,
+  [MessageType.PEACE_REQUEST]: MessageCategory.ALLIANCE,
+  [MessageType.PEACE_MADE]: MessageCategory.ALLIANCE,
+  [MessageType.SHARED_INTEL]: MessageCategory.ALLIANCE,
   [MessageType.DONATION_SENT]: MessageCategory.TRADE,
   [MessageType.DONATION_RECEIVED]: MessageCategory.TRADE,
   [MessageType.CHAT]: MessageCategory.CHAT,

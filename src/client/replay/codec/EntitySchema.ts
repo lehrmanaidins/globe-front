@@ -387,6 +387,10 @@ export const PLAYER_FIELDS: readonly FieldDef<PlayerFields>[] = [
   field(["outgoingAllianceRequests", list(STRING)]),
   field(["alliances", list(ALLIANCE)]),
   field(["outgoingEmojis", list(EMOJI)]),
+  field(["wars", list(U16)]),
+  field(["peaceRequests", list(U16)]),
+  field(["intelPartners", list(U16)]),
+  field(["intelRequests", list(U16)]),
 ];
 
 export const UNIT_FIELDS: readonly FieldDef<UnitFields>[] = [

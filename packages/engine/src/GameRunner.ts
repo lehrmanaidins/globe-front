@@ -581,6 +581,7 @@ export class GameRunner {
 
     if (tile !== null && this.game.hasOwner(tile)) {
       const other = this.game.owner(tile) as Player;
+      const alliance = player.allianceWith(other);
       actions.interaction = {
         sharedBorder: player.sharesBorderWith(other),
         canSendEmoji: player.canSendEmoji(other),
@@ -590,6 +591,17 @@ export class GameRunner {
         canDonateGold: player.canDonateGold(other),
         canDonateTroops: player.canDonateTroops(other),
         canEmbargo: !player.hasEmbargoAgainst(other),
+        atWar: player.isAtWarWith(other),
+        canDeclareWar: player.canDeclareWar(other),
+        canRequestPeace:
+          player.isAtWarWith(other) && !player.hasOfferedPeaceTo(other),
+        peaceOffered: other.hasOfferedPeaceTo(player),
+        sharesIntel: alliance?.sharesIntel() ?? false,
+        canRequestIntel:
+          alliance !== null &&
+          !alliance.sharesIntel() &&
+          !alliance.intelRequestedBy(player),
+        intelOffered: alliance?.intelRequestedBy(other) ?? false,
         allianceInfo: player.allianceInfo(other) ?? undefined,
       };
     }

@@ -79,6 +79,43 @@ export class NationAllianceBehavior {
     }
   }
 
+  /**
+   * War, peace and shared intelligence. A nation takes an enemy's peace
+   * offer unless it is clearly winning, and sues for peace itself when it is
+   * clearly losing. It accepts an ally's offer of shared intelligence unless
+   * it distrusts them, and now and then offers it to an ally it likes.
+   */
+  handleDiplomacy() {
+    const me = this.player;
+    for (const enemy of me.wars()) {
+      if (!enemy.isAlive()) continue;
+      const ratio = me.troops() / Math.max(1, enemy.troops());
+      if (enemy.hasOfferedPeaceTo(me)) {
+        if (ratio < 1.5 || this.random.chance(20)) me.requestPeace(enemy);
+      } else if (
+        !me.hasOfferedPeaceTo(enemy) &&
+        ratio < 0.6 &&
+        this.random.chance(50)
+      ) {
+        me.requestPeace(enemy);
+      }
+    }
+    for (const alliance of me.alliances()) {
+      if (alliance.sharesIntel()) continue;
+      const ally = alliance.other(me);
+      const liking = me.relation(ally);
+      if (alliance.intelRequestedBy(ally)) {
+        if (liking >= Relation.Neutral) me.requestSharedIntel(ally);
+      } else if (
+        !alliance.intelRequestedBy(me) &&
+        liking === Relation.Friendly &&
+        this.random.chance(300)
+      ) {
+        me.requestSharedIntel(ally);
+      }
+    }
+  }
+
   handleAllianceExtensionRequests() {
     if (this.game.config().disableAlliances()) return;
 

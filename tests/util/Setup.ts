@@ -17,7 +17,7 @@ import { createGame } from "@openfront/engine/game/GameImpl";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { TestConfig } from "./TestConfig";
+import { NeutralTestConfig, TestConfig } from "./TestConfig";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -77,6 +77,15 @@ export async function setup(
   const game = createGame(humans, nations, gameMap, miniGameMap, config);
   if (autoEndSpawnPhase) game.endSpawnPhase();
   return game;
+}
+
+/** {@link setup} with the game's own default: everyone starts neutral. */
+export function setupNeutral(
+  mapName: string,
+  gameConfig: Partial<GameConfig> = {},
+  humans: PlayerInfo[] = [],
+): Promise<Game> {
+  return setup(mapName, gameConfig, humans, __dirname, NeutralTestConfig);
 }
 
 export function playerInfo(name: string, type: PlayerType): PlayerInfo {

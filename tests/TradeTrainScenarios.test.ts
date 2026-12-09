@@ -30,7 +30,7 @@ import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
 import { FactoryExecution } from "@openfront/engine/execution/FactoryExecution";
 import { PortExecution } from "@openfront/engine/execution/PortExecution";
 import { Game, Player, Unit } from "@openfront/engine/game/Game";
-import { setup } from "./util/Setup";
+import { setupNeutral } from "./util/Setup";
 
 function sig(x: number): number {
   return Number(x.toPrecision(4));
@@ -191,7 +191,7 @@ async function runTradeScenario(s: TradeScenario): Promise<{
   /** Every arrival pays both port owners this on average. */
   goldPerTrade: number;
 }> {
-  const game = await setup(
+  const game = await setupNeutral(
     s.map,
     { instantBuild: true, disableNavMesh: s.disableNavMesh },
     [
@@ -408,7 +408,7 @@ interface TrainMetrics {
 
 async function runTrainScenario(s: TrainScenario): Promise<TrainMetrics> {
   // plains is 100x100, all land.
-  const game = await setup("plains", { instantBuild: true }, [
+  const game = await setupNeutral("plains", { instantBuild: true }, [
     new PlayerInfo("a", PlayerType.Human, "a", "a"),
     new PlayerInfo("b", PlayerType.Human, "b", "b"),
   ]);

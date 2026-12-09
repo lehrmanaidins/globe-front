@@ -18,7 +18,7 @@ import type {
 import type { RenderSettings } from "../../RenderSettings";
 import { GLContextLostError } from "../../utils/GlUtils";
 import { FxAttackRingPass } from "./FxAttackRingPass";
-import { nukeExplosionRadius } from "./FxSettings";
+import { FxSpriteLayer, nukeExplosionRadius } from "./FxSettings";
 import {
   calculateExplosionDurationMs,
   FxShockwavePass,
@@ -189,18 +189,27 @@ export class FxPass {
   }
 
   /**
-   * Sprites, shockwaves and (unless `rings` is false) the transport target
-   * rings. A globe draws the rings over the sphere instead (drawAttackRings).
+   * Sprites, shockwaves and (unless `globe` is true) the transport target
+   * rings. On a globe this is the face renders' share: the rings and the
+   * billboard sprites go over the sphere instead (drawOverGlobe).
    */
-  draw(cameraMatrix: Float32Array, zoom: number, rings = true): void {
-    this.spritePass.draw(cameraMatrix);
+  draw(cameraMatrix: Float32Array, zoom: number, globe = false): void {
+    this.spritePass.draw(
+      cameraMatrix,
+      globe ? FxSpriteLayer.Ground : FxSpriteLayer.All,
+    );
     this.shockwavePass.draw(cameraMatrix);
-    if (rings) this.attackRingPass.draw(cameraMatrix, zoom);
+    if (!globe) this.attackRingPass.draw(cameraMatrix, zoom);
   }
 
-  /** Only the transport target rings. */
-  drawAttackRings(cameraMatrix: Float32Array, zoom: number): void {
+  /**
+   * A globe's share, drawn through the globe camera: the transport target
+   * rings, and the sprites that stand upright on the sphere (e.g. the
+   * conquest sprite).
+   */
+  drawOverGlobe(cameraMatrix: Float32Array, zoom: number): void {
     this.attackRingPass.draw(cameraMatrix, zoom);
+    this.spritePass.draw(cameraMatrix, FxSpriteLayer.Billboard);
   }
 
   // -------------------------------------------------------------------------

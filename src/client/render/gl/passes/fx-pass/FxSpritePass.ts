@@ -17,7 +17,7 @@ import {
 import { DynamicInstanceBuffer } from "../../DynamicBuffer";
 import type { RenderSettings } from "../../RenderSettings";
 import { createProgram, shaderSrc } from "../../utils/GlUtils";
-import { nukeExplosionRadius } from "./FxSettings";
+import { FxSpriteLayer, nukeExplosionRadius } from "./FxSettings";
 
 import { assetUrl } from "@openfront/shared/AssetUrls";
 import fxAtlasMeta from "resources/atlases/fx-atlas-meta.json";
@@ -44,6 +44,12 @@ const FX_MINI_SMOKE_FIRE = 9;
 const FX_DUST = 10;
 const FX_CONQUEST = 11;
 const FX_TYPE_COUNT = 12;
+
+/**
+ * FX drawn as upright billboards over a globe instead of being painted onto
+ * the cube faces, where they'd turn with each face's orientation.
+ */
+const BILLBOARD_FX = new Set<number>([FX_CONQUEST]);
 
 // ---------------------------------------------------------------------------
 // FX sprite config (matches AnimatedSpriteLoader)
@@ -184,6 +190,7 @@ export class FxSpritePass {
   private uCamera: WebGLUniformLocation;
   private uFxUV: WebGLUniformLocation;
   private uFxWorld: WebGLUniformLocation;
+  private uLayer: WebGLUniformLocation;
   private vao: WebGLVertexArrayObject;
   private instanceBuf: DynamicInstanceBuffer;
   private spriteCount = 0;
@@ -212,6 +219,7 @@ export class FxSpritePass {
     this.uCamera = gl.getUniformLocation(this.program, "uCamera")!;
     this.uFxUV = gl.getUniformLocation(this.program, "uFxUV")!;
     this.uFxWorld = gl.getUniformLocation(this.program, "uFxWorld")!;
+    this.uLayer = gl.getUniformLocation(this.program, "uLayer")!;
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "uAtlas"), 0);
 
@@ -297,7 +305,7 @@ export class FxSpritePass {
         uvData[i * 4 + 3] = 0;
         worldData[i * 4 + 0] = row.worldWidth;
         worldData[i * 4 + 1] = row.worldHeight;
-        worldData[i * 4 + 2] = 0;
+        worldData[i * 4 + 2] = BILLBOARD_FX.has(i) ? 1 : 0;
         worldData[i * 4 + 3] = 0;
       }
 
@@ -498,11 +506,16 @@ export class FxSpritePass {
   // Draw
   // -------------------------------------------------------------------------
 
-  draw(cameraMatrix: Float32Array): void {
+  draw(
+    cameraMatrix: Float32Array,
+    layer: FxSpriteLayer = FxSpriteLayer.All,
+  ): void {
     if (this.spriteCount === 0 || !this.atlasReady) return;
+    if (layer === FxSpriteLayer.Billboard && !this.hasBillboards()) return;
     const gl = this.gl;
     gl.useProgram(this.program);
     gl.uniformMatrix3fv(this.uCamera, false, cameraMatrix);
+    gl.uniform1i(this.uLayer, layer);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instanceBuf.buffer);
@@ -515,6 +528,13 @@ export class FxSpritePass {
     );
     gl.bindVertexArray(this.vao);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.spriteCount);
+  }
+
+  private hasBillboards(): boolean {
+    for (let i = 0; i < this.spriteCount; i++) {
+      if (BILLBOARD_FX.has(this.activeFx[i].fxType)) return true;
+    }
+    return false;
   }
 
   // -------------------------------------------------------------------------

@@ -237,6 +237,7 @@ describe("TradeShipExecution recapture", () => {
     const homePort = port(origin, 14);
     const dstPort = port(partner, 8);
     port(pirate, 4);
+    game.makePeace(origin, partner); // No trade at war.
 
     const execution = new TradeShipExecution(origin, srcPort, dstPort);
     game.addExecution(execution);

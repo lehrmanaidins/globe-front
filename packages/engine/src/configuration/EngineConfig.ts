@@ -139,6 +139,15 @@ export class EngineConfig extends Config {
     return 0.8;
   }
 
+  /**
+   * Whether a player joins at war with everyone already in the game, as in
+   * the old rules, instead of neutral. Off in real games; tests written for
+   * the old rules turn it on.
+   */
+  playersStartAtWar(): boolean {
+    return false;
+  }
+
   teamLandShareWinThresholdTenths(): number {
     return 7;
   }

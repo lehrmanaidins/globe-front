@@ -299,6 +299,9 @@ export function buildTree(s: RenderSettings, d: RenderSettings): DebugNode[] {
       ),
     ]),
 
+    folder("Fog of War", [
+      slider(s.fog, "strength", d.fog, 0, 1, 0.05, "Darkness"),
+    ]),
     folder("Bar", [
       slider(s.bar, "healthBarW", d.bar, 3, 30, 1, "Health Width"),
       slider(s.bar, "healthBarH", d.bar, 1, 10, 1, "Health Height"),
@@ -433,6 +436,7 @@ export function buildTree(s: RenderSettings, d: RenderSettings): DebugNode[] {
       slider(s.fx, "nukeRadiusAtom", d.fx, 10, 400, 5, "Atom Bomb Radius"),
       slider(s.fx, "nukeRadiusHydro", d.fx, 10, 400, 5, "Hydrogen Bomb Radius"),
       slider(s.fx, "nukeRadiusMirv", d.fx, 10, 400, 5, "MIRV Warhead Radius"),
+      slider(s.fx, "nukeRadiusRod", d.fx, 10, 400, 5, "Rod from God Radius"),
       slider(s.fx, "debrisDensity", d.fx, 0, 4, 0.1, "Debris Density ×"),
     ]),
 

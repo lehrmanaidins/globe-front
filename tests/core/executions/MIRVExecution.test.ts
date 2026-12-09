@@ -68,7 +68,7 @@ describe("MIRVExecution", () => {
     expect(mirvExec.isActive()).toBe(true);
   });
 
-  test("MIRV should break alliances on launch", async () => {
+  test("MIRV can't be launched at an ally", async () => {
     const req = player.createAllianceRequest(otherPlayer);
     req!.accept();
 
@@ -80,9 +80,10 @@ describe("MIRVExecution", () => {
 
     executeTicks(game, 2);
 
-    // Alliance should be broken
-    expect(player.isAlliedWith(otherPlayer)).toBe(false);
-    expect(player.isTraitor()).toBe(true);
+    // Allies can't strike each other: no launch, the alliance holds.
+    expect(player.units(UnitType.MIRV)).toHaveLength(0);
+    expect(player.isAlliedWith(otherPlayer)).toBe(true);
+    expect(player.isTraitor()).toBe(false);
   });
 
   test("MIRV should separate into warheads", async () => {
@@ -225,8 +226,6 @@ describe("MIRVExecution", () => {
   test("MIRV should use the current destination owner at launch", () => {
     const targetTile = game.ref(20, 20);
     expect(game.owner(targetTile).isPlayer()).toBe(false);
-    const allianceRequest = player.createAllianceRequest(otherPlayer);
-    allianceRequest!.accept();
     const playerRelationSpy = vi.spyOn(player, "updateRelation");
     const otherPlayerRelationSpy = vi.spyOn(otherPlayer, "updateRelation");
     const bombLaunchSpy = vi.spyOn(game.stats(), "bombLaunch");
@@ -247,8 +246,6 @@ describe("MIRVExecution", () => {
       otherPlayer,
       UnitType.MIRV,
     );
-    expect(player.isAlliedWith(otherPlayer)).toBe(false);
-    expect(player.isTraitor()).toBe(true);
     expect(playerRelationSpy).toHaveBeenCalledWith(otherPlayer, -100);
     expect(otherPlayerRelationSpy).toHaveBeenCalledWith(player, -100);
     expect(displaySpy).toHaveBeenCalledTimes(1);

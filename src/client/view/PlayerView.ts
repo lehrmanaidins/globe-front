@@ -2,6 +2,7 @@ import { TileRef } from "@openfront/engine-api/game/GameMap";
 import {
   BuildableUnit,
   Cell,
+  ColoredTeams,
   EmojiMessage,
   Gold,
   NameViewData,
@@ -505,6 +506,44 @@ export class PlayerView implements PlayerLike {
 
   isFriendly(other: PlayerView): boolean {
     return this.isAlliedWith(other) || this.isOnSameTeam(other);
+  }
+
+  isAtWarWith(other: PlayerView): boolean {
+    return this.state.wars.includes(other.smallID());
+  }
+
+  /** Mirrors PlayerImpl.isHostileTo: may fight `other`. */
+  isHostileTo(other: PlayerView): boolean {
+    if (other === this || this.isFriendly(other)) return false;
+    if (this.type() === PlayerType.Bot || other.type() === PlayerType.Bot) {
+      return true;
+    }
+    const a = this.static.team;
+    const b = other.static.team;
+    if (
+      a !== null &&
+      b !== null &&
+      a !== ColoredTeams.Bot &&
+      b !== ColoredTeams.Bot &&
+      a !== b
+    ) {
+      return true;
+    }
+    return this.isAtWarWith(other);
+  }
+
+  hasOfferedPeaceTo(other: PlayerView): boolean {
+    return this.state.peaceRequests.includes(other.smallID());
+  }
+
+  /** Teammates, or allies who agreed to share intelligence. */
+  sharesIntelWith(other: PlayerView): boolean {
+    if (other === this || this.isOnSameTeam(other)) return true;
+    return this.state.intelPartners.includes(other.smallID());
+  }
+
+  hasOfferedIntelTo(other: PlayerView): boolean {
+    return this.state.intelRequests.includes(other.smallID());
   }
 
   isRequestingAllianceWith(other: PlayerView) {

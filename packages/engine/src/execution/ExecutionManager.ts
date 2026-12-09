@@ -16,6 +16,7 @@ import { BoatRetreatExecution } from "./BoatRetreatExecution";
 import { ConstructionExecution } from "./ConstructionExecution";
 import { CrowdControlExecution } from "./CrowdControlExecution";
 import { DeleteUnitExecution } from "./DeleteUnitExecution";
+import { DiplomacyExecution } from "./DiplomacyExecution";
 import { DonateGoldExecution } from "./DonateGoldExecution";
 import { DonateTroopsExecution } from "./DonateTroopExecution";
 import { EmbargoAllExecution } from "./EmbargoAllExecution";
@@ -117,6 +118,16 @@ export class Executor {
         return new EmbargoExecution(player, intent.targetID, intent.action);
       case "embargo_all":
         return new EmbargoAllExecution(player, intent.action);
+      case "declare_war":
+        return new DiplomacyExecution(player, intent.targetID, "declare_war");
+      case "peace":
+        return new DiplomacyExecution(player, intent.targetID, "peace");
+      case "shared_intel":
+        return new DiplomacyExecution(
+          player,
+          intent.targetID,
+          intent.action === "request" ? "intel_request" : "intel_stop",
+        );
       case "build_unit":
         return new ConstructionExecution(
           player,

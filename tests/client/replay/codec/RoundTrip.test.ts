@@ -19,6 +19,7 @@ import { AllianceRequestExecution } from "@openfront/engine/execution/alliance/A
 import { BreakAllianceExecution } from "@openfront/engine/execution/alliance/BreakAllianceExecution";
 import { AttackExecution } from "@openfront/engine/execution/AttackExecution";
 import { ConstructionExecution } from "@openfront/engine/execution/ConstructionExecution";
+import { DiplomacyExecution } from "@openfront/engine/execution/DiplomacyExecution";
 import { NukeExecution } from "@openfront/engine/execution/NukeExecution";
 import { SpawnExecution } from "@openfront/engine/execution/SpawnExecution";
 import { TransportShipExecution } from "@openfront/engine/execution/TransportShipExecution";
@@ -179,6 +180,11 @@ describe("replay round trip", () => {
             g.addExecution(new AllianceRequestExecution(bob, alice.id()));
           if (t === 40)
             g.addExecution(new BreakAllianceExecution(alice, bob.id()));
+          // An alliance ends any war, and breaking it leaves the two neutral.
+          if (t === 50)
+            g.addExecution(
+              new DiplomacyExecution(alice, bob.id(), "declare_war"),
+            );
           // Mutations must happen inside a tick (via executions) to reach the
           // update stream - exactly as in a real game.
           if (t === 60) {

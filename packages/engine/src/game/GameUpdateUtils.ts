@@ -66,6 +66,10 @@ export function diffPlayerUpdate(
     prev.playable === next.playable &&
     numberArrayEqual(prev.allies, next.allies) &&
     numberArrayEqual(prev.targets, next.targets) &&
+    numberArrayEqual(prev.wars, next.wars) &&
+    numberArrayEqual(prev.peaceRequests, next.peaceRequests) &&
+    numberArrayEqual(prev.intelPartners, next.intelPartners) &&
+    numberArrayEqual(prev.intelRequests, next.intelRequests) &&
     stringArrayEqual(
       prev.outgoingAllianceRequests,
       next.outgoingAllianceRequests,
@@ -134,6 +138,19 @@ export function diffPlayerUpdate(
   setIfDifferent("playable", prev.playable === next.playable);
   setIfDifferent("allies", numberArrayEqual(prev.allies, next.allies));
   setIfDifferent("targets", numberArrayEqual(prev.targets, next.targets));
+  setIfDifferent("wars", numberArrayEqual(prev.wars, next.wars));
+  setIfDifferent(
+    "peaceRequests",
+    numberArrayEqual(prev.peaceRequests, next.peaceRequests),
+  );
+  setIfDifferent(
+    "intelPartners",
+    numberArrayEqual(prev.intelPartners, next.intelPartners),
+  );
+  setIfDifferent(
+    "intelRequests",
+    numberArrayEqual(prev.intelRequests, next.intelRequests),
+  );
   setIfDifferent(
     "outgoingAllianceRequests",
     stringArrayEqual(

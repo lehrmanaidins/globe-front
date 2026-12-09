@@ -36,15 +36,28 @@ describe("MIRV betrayal side effects", () => {
     expect(player1.isAlliedWith(player2)).toBe(true);
   });
 
-  test("a successful launch breaks the alliance and marks the launcher a traitor", () => {
+  test("an ally can't be MIRVed, so the alliance holds", () => {
     player1.buildUnit(UnitType.MissileSilo, game.ref(0, 0), {});
 
     game.addExecution(new MirvExecution(player1, game.ref(10, 10)));
     executeTicks(game, 2); // init + spawn
 
-    expect(player1.units(UnitType.MIRV)).toHaveLength(1);
-    expect(player1.isAlliedWith(player2)).toBe(false);
+    expect(player1.units(UnitType.MIRV)).toHaveLength(0);
+    expect(player1.isAlliedWith(player2)).toBe(true);
+    expect(player1.isTraitor()).toBe(false);
+  });
+
+  test("once the alliance is broken, the launch goes ahead", () => {
+    player1.buildUnit(UnitType.MissileSilo, game.ref(0, 0), {});
+    player1.breakAlliance(player1.allianceWith(player2)!);
     expect(player1.isTraitor()).toBe(true);
+    // Breaking an alliance leaves the two at peace: war comes next.
+    player1.declareWar(player2);
+
+    game.addExecution(new MirvExecution(player1, game.ref(10, 10)));
+    executeTicks(game, 2);
+
+    expect(player1.units(UnitType.MIRV)).toHaveLength(1);
   });
 
   test("a fizzled launch applies no betrayal side effects", () => {

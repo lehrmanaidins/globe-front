@@ -12,6 +12,7 @@ import { colord } from "colord";
 import { getCachedCosmetics } from "./CosmeticsCache";
 import { buildTerrainRowSpans } from "./render/frame/derive/TerrainRowSpans";
 import { uploadFrameData } from "./render/frame/Upload";
+import { FOG_CELL } from "./view/FogOfWar";
 // Type-only: a value import would pull GPURenderer and its `.glsl?raw` shader
 // imports into any non-Vite consumer (e.g. the Node perf harness).
 import type { MapRenderer, PlayerStatic, SpawnCenter } from "./render/gl";
@@ -273,6 +274,7 @@ export class WebGLFrameBuilder {
     this.syncLocalPlayer(gameView);
     this.syncSpawnOverlay(gameView);
     this.syncSmallPlayerGlow(gameView);
+    this.syncFogOfWar(gameView);
     this.syncTerrainDeltas(gameView);
     this.syncNukeImpacts(gameView);
     this.resolveDeadUnitExplosions(gameView);
@@ -463,6 +465,21 @@ export class WebGLFrameBuilder {
    * minute of play so everyone's tiny starting territory doesn't glow.
    * Client-only view — toggle it live in the settings.
    */
+  /** Last fog mask version pushed (-1 = none, so off). */
+  private fogVersion = -2;
+
+  private syncFogOfWar(gameView: GameView): void {
+    const fog = gameView.fogOfWar();
+    const version = fog === null ? -1 : fog.version;
+    if (version === this.fogVersion) return;
+    this.fogVersion = version;
+    if (fog === null) {
+      this.view.updateFogOfWar(null, 0, 0, FOG_CELL);
+    } else {
+      this.view.updateFogOfWar(fog.mask, fog.cellsW, fog.cellsH, FOG_CELL);
+    }
+  }
+
   private syncSmallPlayerGlow(gameView: GameView): void {
     // Strength (incl. off at 0) is read live in the glow pass; here we only
     // decide who qualifies. Skip spawn + the first minute.

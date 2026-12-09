@@ -58,29 +58,22 @@ describe("samThreatensNukePreview (nuke trajectory threat set, #4226)", () => {
 });
 
 describe("BuildPreviewController nuke range warning", () => {
-  // Each ally owns a structure inside the blast, so the strike breaks every
-  // alliance; the warning level depends on whether that marks us a traitor.
-  function checkRangeWarning(
-    allies: { isTraitor: boolean; isDisconnected: boolean }[],
-  ) {
-    const allyPlayers = allies.map((ally, i) => ({
-      smallID: () => i + 2,
+  // A blast spares allies (and an ally's land can't be targeted), so a
+  // strike never breaks an alliance and there is nothing to warn about.
+  test("no warning even with an ally's structure inside the blast", () => {
+    const ally = {
+      smallID: () => 2,
       isPlayer: () => true,
-      isTraitor: () => ally.isTraitor,
-      isDisconnected: () => ally.isDisconnected,
-    }));
+      isTraitor: () => false,
+      isDisconnected: () => false,
+    };
     const game = {
-      myPlayer: () => ({ smallID: () => 1, allies: () => allyPlayers }),
+      myPlayer: () => ({ smallID: () => 1, allies: () => [ally] }),
       config: () => ({
         nukeMagnitudes: () => ({ inner: 1, outer: 2 }),
         nukeAllianceBreakThreshold: () => 0,
       }),
-      anyUnitNearby: (
-        _tile: number,
-        _radius: number,
-        _types: unknown,
-        predicate: (unit: unknown) => boolean,
-      ) => allyPlayers.some((owner) => predicate({ owner: () => owner })),
+      anyUnitNearby: () => true,
       circleSearch: () => {},
     };
     const controller = new BuildPreviewController(
@@ -92,31 +85,7 @@ describe("BuildPreviewController nuke range warning", () => {
       {} as any,
     ) as any;
     controller.ghostUnit = { buildableUnit: { type: UnitType.AtomBomb } };
-    return controller.checkRangeWarning(0);
-  }
-
-  const loyal = { isTraitor: false, isDisconnected: false };
-  const traitor = { isTraitor: true, isDisconnected: false };
-  const disconnected = { isTraitor: false, isDisconnected: true };
-
-  test("no warning when no ally is hit", () => {
-    expect(checkRangeWarning([])).toBe("none");
-  });
-
-  test("betraying a connected, non-traitor ally marks us a traitor", () => {
-    expect(checkRangeWarning([loyal])).toBe("traitor");
-  });
-
-  test("hitting a traitor ally only breaks the alliance", () => {
-    expect(checkRangeWarning([traitor])).toBe("breaksAlliance");
-  });
-
-  test("hitting a disconnected ally only breaks the alliance", () => {
-    expect(checkRangeWarning([disconnected])).toBe("breaksAlliance");
-  });
-
-  test("the traitor mark wins when both kinds of ally are hit", () => {
-    expect(checkRangeWarning([traitor, loyal])).toBe("traitor");
+    expect(controller.checkRangeWarning(0)).toBe("none");
   });
 });
 
@@ -2886,7 +2855,7 @@ describe("BuildPreviewController orbit preview (satellites and rods)", () => {
       players: () => [],
       units: () => [],
       euclideanDistSquared: (a: number, b: number) =>
-        (a % W - (b % W)) ** 2 + (Math.floor(a / W) - Math.floor(b / W)) ** 2,
+        ((a % W) - (b % W)) ** 2 + (Math.floor(a / W) - Math.floor(b / W)) ** 2,
       config: () => ({
         rodDropTolerance: () => 10,
         rodDeorbitMinLead: () => 5,

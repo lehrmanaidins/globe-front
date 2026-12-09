@@ -29,9 +29,7 @@ import {
 import { ClientID, GameID } from "@openfront/engine-api/Schemas";
 import { Config } from "@openfront/engine-lib/configuration/Config";
 import {
-  DetectionRanges,
   detectionRanges,
-  HiddenUnits,
   unitVisibleTo,
 } from "@openfront/engine-lib/game/Detection";
 import { unpackMotionPlans } from "@openfront/engine-lib/game/MotionPlans";
@@ -54,7 +52,7 @@ import { RailroadCache } from "../render/frame/RailroadCache";
 import type { SpiralParams } from "../render/frame/SpiralTrails";
 import { SpiralTrails } from "../render/frame/SpiralTrails";
 import { TrailManager } from "../render/frame/TrailManager";
-import type { FrameData, NameEntry } from "../render/types";
+import type { FrameData, NameEntry, UnitState } from "../render/types";
 import { STRUCTURE_TYPES, TRAIL_TYPES } from "../render/types";
 import { UserSettings } from "../UserSettings";
 import { resolveTeamClanTag } from "../Utils";
@@ -65,6 +63,12 @@ import {
   applyPackedPlayerStats,
   embargoSmallIDs,
 } from "./EntityState";
+import {
+  FOGGED_UNITS,
+  FogVision,
+  INTEL_SHARED,
+  SECRET_UNITS,
+} from "./FogOfWar";
 import {
   MotionPlanResolver,
   type GridMotionPlan,
@@ -77,9 +81,12 @@ function readCosmeticVisibility(): CosmeticVisibility {
   return new UserSettings().graphicsOverrides().cosmetics ?? {};
 }
 
-/** Allied or on the same team, for the radar visibility rule. */
-const friendlyViews = (a: PlayerLike, b: PlayerLike): boolean =>
-  (a as PlayerView).isFriendly(b as PlayerView);
+/**
+ * Teammates, or allies sharing intelligence: who sees each other's secret
+ * units (and whose sensors find them for each other).
+ */
+const intelViews = (a: PlayerLike, b: PlayerLike): boolean =>
+  (a as PlayerView).sharesIntelWith(b as PlayerView);
 
 export class GameView implements GameLike {
   private lastUpdate: GameUpdateViewData | null;
@@ -163,6 +170,9 @@ export class GameView implements GameLike {
   };
 
   private toDelete = new Set<number>();
+  /** Units last seen where they are drawn, until the spot is seen again. */
+  private ghosts = new Map<number, UnitState>();
+  private fogVision: FogVision | null = null;
 
   private _cosmetics: Map<string, PlayerCosmetics> = new Map();
   // Each human's player card as this viewer was sent it (card owners only).
@@ -276,7 +286,8 @@ export class GameView implements GameLike {
 
     this.toDelete.forEach((id) => {
       this._units.delete(id);
-      this._unitStates.delete(id);
+      // A ghost outlives its unit until someone looks.
+      if (!this.ghosts.has(id)) this._unitStates.delete(id);
     });
     this.toDelete.clear();
 
@@ -498,39 +509,136 @@ export class GameView implements GameLike {
   }
 
   /**
-   * Takes the hidden units (nukes, planes, submarines, satellites, rods) the
-   * local player can't see out of the renderer's unit map, and puts them
-   * back once their side's sensors find them (Detection.sensorsFind). A
-   * nuke, once found, stays shown for the rest of its flight even after it
-   * leaves every radar's cone. Spectators and replays see everything.
+   * Whether `owner` shares where its units of `type` are with `me`: its own
+   * and teammates' always, any ally's for most, intelligence partners' only
+   * for INTEL_SHARED types.
+   */
+  private sharesUnitWith(
+    me: PlayerView,
+    owner: PlayerView,
+    type: UnitType,
+  ): boolean {
+    if (owner === me || me.isOnSameTeam(owner)) return true;
+    if (!me.isAlliedWith(owner)) return false;
+    return !INTEL_SHARED.has(type) || me.sharesIntelWith(owner);
+  }
+
+  /**
+   * The fog's vision grid for the local player's side this tick: its land
+   * (counted as tiles change hands) and its units' sight.
+   */
+  private updateFogVision(me: PlayerView, satelliteRange: number): FogVision {
+    const fog = (this.fogVision ??= new FogVision(this));
+    const side = this.fogSide(me);
+    fog.setSide(side);
+    fog.tilesChanged(this.updatedTiles);
+    const eyes: UnitView[] = [];
+    for (const u of this._units.values()) {
+      if (u.isActive() && side.has(u.owner().smallID())) eyes.push(u);
+    }
+    fog.recompute(eyes, satelliteRange);
+    return fog;
+  }
+
+  /**
+   * A ghost (a unit last seen there) goes once its spot is back in sight
+   * and the unit isn't shown there: the side has looked and it is gone.
+   * With no fog (a spectator, no player yet) there are no ghosts.
+   */
+  private clearStaleGhosts(fog: FogVision | null): void {
+    for (const [id, ghost] of this.ghosts) {
+      const unit = this._units.get(id);
+      if (unit !== undefined && !unit._hiddenFromMe) {
+        this.ghosts.delete(id);
+        continue;
+      }
+      if (fog === null || fog.sees(ghost.pos)) {
+        this.ghosts.delete(id);
+        this._unitStates.delete(id);
+      }
+    }
+  }
+
+  /**
+   * The fog's vision grid to draw, or null for no fog: the local player sees
+   * everything, or the spawn phase is on (nobody holds land yet).
+   */
+  fogOfWar(): FogVision | null {
+    const me = this._myPlayer;
+    if (me === null || this.isSpectator() || this.inSpawnPhase()) return null;
+    return this.fogVision;
+  }
+
+  /** Small ids of the local player's side: itself, teammates and allies. */
+  private fogSide(me: PlayerView | null): Set<number> {
+    const side = new Set<number>();
+    if (me === null) return side;
+    side.add(me.smallID());
+    for (const p of this._players.values()) {
+      if (p !== me && me.isFriendly(p)) side.add(p.smallID());
+    }
+    return side;
+  }
+
+  /**
+   * Takes the units the local player can't see out of the renderer's unit
+   * map, and puts them back once it can (rules in FogOfWar.ts).
+   *
+   * Civilian units and most structures are always shown. A hidden unit is
+   * shown to its owner's side (sharesUnitWith); anyone else sees a secret
+   * one once their sensors find it (Detection.sensorsFind; a nuke, once
+   * found, stays shown for the rest of its flight), and a fogged one while
+   * it is in their side's sight (FogOfWar.inSight).
+   *
+   * Spectators and replays see everything.
    */
   private applyRadarVisibility(gu: GameUpdateViewData): void {
     const me = this._myPlayer;
-    let seesAll: boolean | undefined;
-    let ranges: DetectionRanges | undefined;
+    const seesAll = me === null || this.isSpectator();
+    const ranges = detectionRanges(this._config);
+    const fog = seesAll ? null : this.updateFogVision(me!, ranges.satellite);
     for (const unit of this._units.values()) {
-      if (!HiddenUnits.has(unit.type())) continue;
-      if (seesAll === undefined) {
-        seesAll = me === null || this.isSpectator();
-        ranges = detectionRanges(this._config);
+      const type = unit.type();
+      const secret = SECRET_UNITS.has(type);
+      let hidden: boolean;
+      if (
+        fog === null ||
+        (!secret && !FOGGED_UNITS.has(type)) ||
+        this.sharesUnitWith(me!, unit.owner(), type)
+      ) {
+        hidden = false;
+      } else if (!unit.isActive()) {
+        // Gone where nobody saw it go: it stays hidden (its ghost, if it
+        // has one, stays until the spot is looked at again).
+        hidden = unit._hiddenFromMe;
+      } else if (secret) {
+        hidden =
+          !unit._seenByMe &&
+          !unitVisibleTo(this, unit, ranges, intelViews, me!);
+      } else {
+        hidden = !fog.sees(unit.tile());
       }
-      const hidden =
-        me !== null &&
-        !seesAll &&
-        unit.isActive() &&
-        !unit._seenByMe &&
-        !unitVisibleTo(this, unit, ranges!, friendlyViews, me);
-      if (!hidden && unit.isActive() && Nukes.has(unit.type())) {
+      if (!hidden && unit.isActive() && Nukes.has(type)) {
         unit._seenByMe = true;
       }
-      if (hidden === unit._hiddenFromMe) continue;
+      const judged = unit._judged;
+      unit._judged = true;
+      if (hidden === unit._hiddenFromMe && judged) continue;
+      const wasShown = judged && !unit._hiddenFromMe;
       unit._hiddenFromMe = hidden;
-      if (hidden) {
-        this._unitStates.delete(unit.id());
-      } else {
+      if (!hidden) {
+        this.ghosts.delete(unit.id());
         this._unitStates.set(unit.id(), unit.state);
+      } else if (wasShown && unit.isActive() && !Nukes.has(type)) {
+        // Lost from sight: it stays where it was last seen.
+        const ghost = { ...unit.state, lastPos: unit.state.pos };
+        this.ghosts.set(unit.id(), ghost);
+        this._unitStates.set(unit.id(), ghost);
+      } else {
+        this._unitStates.delete(unit.id());
       }
     }
+    this.clearStaleGhosts(fog);
 
     // An inbound warning for a nuke I can't see waits until I can.
     const incoming = (gu.updates[GameUpdateType.UnitIncoming] ??
@@ -705,6 +813,10 @@ export class GameView implements GameLike {
   }
 
   /** Clear and repopulate _frame.events arrays from this tick's gu.updates. */
+  private diedUnseen(id: number): boolean {
+    return this._units.get(id)?._hiddenFromMe === true;
+  }
+
   private buildFrameEvents(gu: GameUpdateViewData): void {
     const ev = this._frame.events;
     ev.deadUnits.length = 0;
@@ -723,7 +835,8 @@ export class GameView implements GameLike {
           gu.packedUnitUpdates,
           offset,
         );
-        if (!decoder.isActive) {
+        // A unit lost out of sight dies unseen: no explosion to give it away.
+        if (!decoder.isActive && !this.diedUnseen(decoder.id)) {
           ev.deadUnits.push({
             unitType: decoder.unitType,
             pos: decoder.pos,
@@ -736,7 +849,7 @@ export class GameView implements GameLike {
       const unitUpdates =
         (gu.updates[GameUpdateType.Unit] as UnitUpdate[]) ?? [];
       for (const u of unitUpdates) {
-        if (u.isActive) continue;
+        if (u.isActive || this.diedUnseen(u.id)) continue;
         ev.deadUnits.push({
           unitType: u.unitType,
           pos: u.pos,

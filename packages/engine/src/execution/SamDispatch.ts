@@ -45,11 +45,27 @@ export function samShots(mg: Game, sam: Unit): readonly Unit[] {
   return plan.shots.get(sam.id()) ?? [];
 }
 
-/** Whether a SAM of `samOwner` may shoot at `target`. */
+/**
+ * Whether a SAM of `samOwner` may shoot at `target`: anything of an enemy's,
+ * and a neutral player's strike headed for an ally's (or teammate's) land,
+ * which SAMs defend like their own. Other neutral players' craft are left
+ * alone.
+ */
 export function samMayShoot(mg: Game, samOwner: Player, target: Unit): boolean {
   const owner = target.owner();
   if (owner === samOwner) return false;
-  if (!samOwner.isFriendly(owner)) return true;
+  if (samOwner.isHostileTo(owner)) return true;
+  if (!samOwner.isFriendly(owner)) {
+    const aim = target.targetTile();
+    if (aim === undefined) return false;
+    const victim = mg.owner(aim);
+    return (
+      victim.isPlayer() &&
+      victim !== owner &&
+      samOwner.isFriendly(victim) &&
+      owner.isHostileTo(victim)
+    );
+  }
   // Aircraft of friends are left alone; their nukes too, except teammates'
   // once the game is over (aftergame fun, not in singleplayer).
   if (!NUKE_TARGETS.has(target.type())) return false;
@@ -78,7 +94,11 @@ function spotters(
   const owners = new Set<Player>();
   const tile = target.tile();
   const alt = target.altitude();
-  for (const { unit } of mg.nearbyUnits(tile, ranges.maxRadar, UnitType.Radar)) {
+  for (const { unit } of mg.nearbyUnits(
+    tile,
+    ranges.maxRadar,
+    UnitType.Radar,
+  )) {
     if (radarSees(mg, unit, tile, alt, ranges)) owners.add(unit.owner());
   }
   return owners;

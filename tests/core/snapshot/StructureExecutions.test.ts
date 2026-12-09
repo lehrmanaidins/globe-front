@@ -194,6 +194,7 @@ describe("structure and missile execution snapshots", () => {
     const src = port(a, 539, 380);
     src.increaseLevel();
     const dst = port(b, 832, 341);
+    game.makePeace(a, b); // No trade at war.
     game.addExecution(new PortExecution(src), new PortExecution(dst));
     let ticks = 0;
     while (game.unitCount(UnitType.TradeShip) === 0 && ticks++ < 2000) {

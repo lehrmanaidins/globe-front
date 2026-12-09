@@ -49,13 +49,17 @@ export const SUBMARINE_TARGETS = [
   UnitType.Hydrophone,
 ] as const;
 
-/** Whether `viewer`'s side can see `unit` (a hidden one needs a sensor). */
+/**
+ * Whether `viewer`'s side can see `unit` (a hidden one needs a sensor). The
+ * side for secret units is the players sharing intelligence: teammates, and
+ * allies who agreed to it.
+ */
 export function canSee(mg: Game, viewer: Player, unit: Unit): boolean {
   return unitVisibleTo(
     mg,
     unit,
     detectionRanges(mg.config()),
-    (a, b) => (a as Player).isFriendly(b as Player),
+    (a, b) => (a as Player).sharesIntelWith(b as Player),
     viewer,
   );
 }

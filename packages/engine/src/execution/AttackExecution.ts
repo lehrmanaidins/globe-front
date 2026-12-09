@@ -32,6 +32,7 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { FlatBinaryHeap } from "./utils/FlatBinaryHeap"; // adjust path if needed
+import { readyForWar } from "./utils/War";
 
 const malusForRetreat = 25;
 
@@ -113,6 +114,16 @@ export class AttackExecution implements Execution {
       }
     }
 
+    // Neutral players can't be fought: a nation declares war first, a
+    // human is told to.
+    if (
+      !readyForWar(this.mg, this._owner, this.target) ||
+      (this.target.isPlayer() && !this._owner.canAttackPlayer(this.target))
+    ) {
+      this.active = false;
+      return;
+    }
+
     if (this.target && this.target.isPlayer()) {
       const targetPlayer = this.target as Player;
       if (
@@ -123,11 +134,6 @@ export class AttackExecution implements Execution {
         targetPlayer.addEmbargo(this._owner, true);
         this.rejectIncomingAllianceRequests(targetPlayer);
       }
-    }
-
-    if (this.target.isPlayer() && !this._owner.canAttackPlayer(this.target)) {
-      this.active = false;
-      return;
     }
 
     this.startTroops ??= this.mg
@@ -304,8 +310,8 @@ export class AttackExecution implements Execution {
       return;
     }
 
-    if (targetPlayer && this._owner.isFriendly(targetPlayer)) {
-      // In this case a new alliance was created AFTER the attack started.
+    if (targetPlayer && !this._owner.canAttackPlayer(targetPlayer)) {
+      // An alliance or peace was made AFTER the attack started.
       this.retreat();
       return;
     }
@@ -514,7 +520,7 @@ export class AttackExecution implements Execution {
           this.mg.forEachNeighbor(tile, (neighbor) => {
             if (captured) return;
             const no = this.mg.owner(neighbor);
-            if (no.isPlayer() && no !== target && !no.isFriendly(target)) {
+            if (no.isPlayer() && no !== target && no.isHostileTo(target)) {
               this.mg.player(no.id()).conquer(tile);
               captured = true;
             }

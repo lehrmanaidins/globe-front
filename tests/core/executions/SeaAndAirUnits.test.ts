@@ -26,8 +26,8 @@ import { WarshipExecution } from "@openfront/engine/execution/WarshipExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
 import { vi } from "vitest";
 import { setup } from "../../util/Setup";
-import { TestConfig } from "../../util/TestConfig";
 import { expectSnapshotRoundTrip } from "../../util/Snapshot";
+import { TestConfig } from "../../util/TestConfig";
 import { executeTicks } from "../../util/utils";
 
 // 16 x 16: land in columns 0..7, sea from column 8.
@@ -150,6 +150,7 @@ describe("sea structures", () => {
 
   test("ports send trade ships to oil rigs, their owner's too", async () => {
     const { game, a, b } = await seaGame();
+    game.makePeace(a, b); // No trade at war.
     const port = a.buildUnit(UnitType.Port, game.ref(COAST, 3), {});
     const mine = a.buildUnit(UnitType.OilRig, game.ref(COAST + 6, 2), {});
     const theirs = b.buildUnit(UnitType.OilRig, game.ref(COAST + 6, 14), {});
@@ -193,6 +194,7 @@ describe("sea structures", () => {
 
   test("oil from another player's rig pays both, once back at port", async () => {
     const { game, a, b } = await seaGame();
+    game.makePeace(a, b); // No trade at war.
     const port = a.buildUnit(UnitType.Port, game.ref(COAST, 3), {});
     const rig = b.buildUnit(UnitType.OilRig, game.ref(COAST + 6, 12), {});
     const paidA = vi.spyOn(a, "addGold");
@@ -474,6 +476,7 @@ describe("air units", () => {
 
   test("a trade plane pays both airports' owners", async () => {
     const { game, a, b, ap, bp } = await airGame();
+    game.makePeace(a, b); // No trade at war.
     const goldA = a.gold();
     const goldB = b.gold();
     game.addExecution(new TradePlaneExecution(a, ap, bp));

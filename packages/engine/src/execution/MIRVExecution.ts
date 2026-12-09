@@ -38,6 +38,7 @@ import type {
 } from "../snapshot/SnapshotContext";
 import { DistanceBasedBezierCurve } from "../utilities/Line";
 import { NukeExecution } from "./NukeExecution";
+import { cancelAllianceRequests, readyForWar } from "./utils/War";
 
 // Nothing changes these after construction, so a snapshot must hold them as
 // they are: they size the overlap grid restore builds.
@@ -122,6 +123,11 @@ export class MirvExecution implements Execution {
 
   tick(ticks: number): void {
     if (this.nuke === null) {
+      // Strikes need a war: a nation declares one, a human is told to.
+      if (!readyForWar(this.mg, this.player, this.mg.owner(this.dst))) {
+        this.active = false;
+        return;
+      }
       const spawn = this.player.canBuild(UnitType.MIRV, this.dst);
       if (spawn === false) {
         console.warn(`cannot build MIRV`);
@@ -137,13 +143,11 @@ export class MirvExecution implements Execution {
       this.mg.recordMirvLaunch();
       this.mg.stats().bombLaunch(this.player, this.targetPlayer, UnitType.MIRV);
 
-      // Betrayal on launch — only once the missile has actually spawned, so
-      // a fizzled launch pays no diplomatic cost.
+      // Only an enemy can be targeted (allies and neutrals can't), so a
+      // launch breaks no alliance; it does sour relations, once the missile
+      // has actually spawned.
       if (this.targetPlayer.isPlayer()) {
-        const alliance = this.player.allianceWith(this.targetPlayer);
-        if (alliance !== null) {
-          this.player.breakAlliance(alliance);
-        }
+        cancelAllianceRequests(this.player, this.targetPlayer);
         if (this.targetPlayer !== this.player) {
           this.targetPlayer.updateRelation(this.player, -100);
           this.player.updateRelation(this.targetPlayer, -100);

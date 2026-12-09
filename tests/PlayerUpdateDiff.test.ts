@@ -317,6 +317,8 @@ describe("Player update diffing (toUpdate)", () => {
       "charlie2_id",
     );
     game.addPlayer(charlieInfo);
+    // The test setup starts the newcomer at war with everyone: flush that.
+    bob.toUpdate();
     const full = game.player("charlie2_id").toUpdate()!;
     // Empty collections are shared frozen singletons; a sloppy in-worker
     // consumer must throw instead of silently corrupting every player's

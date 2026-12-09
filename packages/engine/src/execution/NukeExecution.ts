@@ -7,7 +7,6 @@ import {
 } from "@openfront/engine-api/game/GameTypes";
 import { ReadonlyTileSet } from "@openfront/engine-api/game/ReadViews";
 import { NukeType } from "@openfront/engine-api/StatsSchemas";
-import { listNukeBreakAlliance } from "@openfront/engine-lib/execution/NukeAlliance";
 import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
 import {
   zInt,
@@ -34,6 +33,7 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { nukeAltitude } from "./NukeAltitude";
+import { cancelAllianceRequests, readyForWar } from "./utils/War";
 
 const SPRITE_RADIUS = 16;
 
@@ -96,63 +96,18 @@ export class NukeExecution implements Execution {
     return this.tilesToDestroyCache;
   }
 
-  /**
-   * Break alliances with players significantly affected by the nuke strike.
-   * Uses weighted tile counting (inner=1, outer=0.5) OR if any allied structure would be destroyed.
-   */
-  private maybeBreakAlliances() {
-    if (this.nuke === null) {
-      throw new Error("Not initialized");
-    }
-    if (this.nuke.type() === UnitType.MIRVWarhead) {
-      // MIRV warheads shouldn't break alliances
-      return;
-    }
-
-    const magnitude = this.mg.config().nukeMagnitudes(this.nuke.type());
-
-    const playersToBreakAllianceWith = listNukeBreakAlliance({
-      game: this.mg,
-      targetTile: this.dst,
-      magnitude,
-      threshold: this.mg.config().nukeAllianceBreakThreshold(this.nuke.type()),
-    });
-
-    // Automatically reject incoming alliance requests.
-    for (const incoming of this.player.incomingAllianceRequests()) {
-      if (playersToBreakAllianceWith.has(incoming.requestor().smallID())) {
-        incoming.reject();
-      }
-    }
-
-    for (const playerSmallId of playersToBreakAllianceWith) {
-      const attackedPlayer = this.mg.playerBySmallID(playerSmallId);
-      if (!attackedPlayer.isPlayer()) {
-        continue;
-      }
-
-      // Resolves exploit of alliance breaking in which a pending alliance request
-      // was accepted in the middle of a missile attack.
-      const outgoingAllianceRequest = attackedPlayer
-        .incomingAllianceRequests()
-        .find((ar) => ar.requestor() === this.player);
-      if (outgoingAllianceRequest) {
-        outgoingAllianceRequest.reject();
-        continue;
-      }
-
-      const alliance = this.player.allianceWith(attackedPlayer);
-      if (alliance !== null) {
-        this.player.breakAlliance(alliance);
-      }
-      if (attackedPlayer !== this.player) {
-        attackedPlayer.updateRelation(this.player, -100);
-      }
-    }
-  }
-
   tick(ticks: number): void {
     if (this.nuke === null) {
+      // Strikes need a war: a nation declares one, a human is told to.
+      // MIRV warheads fan out from a MIRV that already passed this check.
+      if (
+        !this.freeLaunch &&
+        this.nukeType !== UnitType.MIRVWarhead &&
+        !readyForWar(this.mg, this.player, this.mg.owner(this.dst))
+      ) {
+        this.active = false;
+        return;
+      }
       const spawn = this.freeLaunch
         ? this.freeLaunchTile()
         : this.player.canBuild(this.nukeType, this.dst);
@@ -195,7 +150,7 @@ export class NukeExecution implements Execution {
       this.nuke.updateNukeState({ waitTicks: this.waitTicks });
       this.recordMotionPlan(ticks);
       if (this.nuke.type() !== UnitType.MIRVWarhead && !this.freeLaunch) {
-        this.maybeBreakAlliances();
+        cancelAllianceRequests(this.player, this.mg.owner(this.dst));
       }
       if (this.mg.hasOwner(this.dst)) {
         const target = this.mg.owner(this.dst);
@@ -360,6 +315,8 @@ export class NukeExecution implements Execution {
     const tilesPerPlayers = new Map<Player, number>();
     for (const tile of toDestroy) {
       const owner = mg.owner(tile);
+      // Neutral and allied land is spared, fallout and all.
+      if (owner.isPlayer() && !this.hits(owner)) continue;
       if (owner.isPlayer()) {
         owner.relinquish(tile);
         tilesPerPlayers.set(owner, (tilesPerPlayers.get(owner) ?? 0) + 1);
@@ -437,6 +394,7 @@ export class NukeExecution implements Execution {
         continue;
       }
       if (mg.euclideanDistSquared(dst, unit.tile()) < outer2) {
+        if (!this.hits(unit.owner())) continue;
         // treatAFKFriendly matches warship targeting: a disconnected
         // teammate's or ally's units are still not kills.
         const friendly = this.player.isFriendly(unit.owner(), true);
@@ -474,6 +432,17 @@ export class NukeExecution implements Execution {
     this.mg
       .stats()
       .bombLand(this.player, this.target(), this.nuke.type() as NukeType);
+  }
+
+  /**
+   * Whether the blast harms `owner`: the launcher itself and its enemies.
+   * Neutral and allied players are spared. A free launch (the game's doing)
+   * spares no one.
+   */
+  private hits(owner: Player): boolean {
+    return (
+      this.freeLaunch || owner === this.player || this.player.isHostileTo(owner)
+    );
   }
 
   private redrawBuildings(range: number) {

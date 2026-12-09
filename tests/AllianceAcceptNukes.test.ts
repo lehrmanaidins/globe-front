@@ -306,10 +306,6 @@ describe("Alliance acceptance immediately destroys in-flight nukes", () => {
   });
 
   test("accepting alliance after child warheads are queued cancels queued executions and prevents warheads", () => {
-    // Pre-stage an incoming alliance request from player2 to player1
-    game.addExecution(new AllianceRequestExecution(player2, player1.id()));
-    game.executeNextTick();
-
     // Launch MIRV from player1 targeted at player2
     game.addExecution(new MirvExecution(player1, game.ref(5, 5)));
     game.executeNextTick(); // init
@@ -317,8 +313,11 @@ describe("Alliance acceptance immediately destroys in-flight nukes", () => {
 
     expect(game.units(UnitType.MIRV)).toHaveLength(1);
 
-    // Advance 1 tick into the window where spawnWarheadsWithWait() has queued
-    // child executions but no warhead units exist yet.
+    // player2 asks for an alliance (one pending at launch would have been
+    // rejected by it), while advancing 1 tick into the window where
+    // spawnWarheadsWithWait() has queued child executions but no warhead
+    // units exist yet.
+    game.addExecution(new AllianceRequestExecution(player2, player1.id()));
     game.executeNextTick();
     expect(game.units(UnitType.MIRV)).toHaveLength(1);
     expect(game.units(UnitType.MIRVWarhead)).toHaveLength(0);

@@ -125,6 +125,10 @@ const TIER_1_TYPES: ReadonlySet<MessageType> = new Set([
   MessageType.ALLIANCE_REJECTED,
   MessageType.ALLIANCE_BROKEN,
   MessageType.RENEW_ALLIANCE,
+  MessageType.WAR_DECLARED,
+  MessageType.PEACE_REQUEST,
+  MessageType.PEACE_MADE,
+  MessageType.SHARED_INTEL,
   MessageType.CONQUERED_PLAYER,
   MessageType.CHAT,
   MessageType.DONATION_RECEIVED,
@@ -180,6 +184,10 @@ const EVENT_ICONS: Record<MessageType, OfIconName> = {
   [MessageType.DONATION_RECEIVED]: "donate-gold",
   [MessageType.CHAT]: "chat",
   [MessageType.RENEW_ALLIANCE]: "alliance",
+  [MessageType.WAR_DECLARED]: "sword",
+  [MessageType.PEACE_REQUEST]: "alliance-request",
+  [MessageType.PEACE_MADE]: "alliance",
+  [MessageType.SHARED_INTEL]: "alliance",
 };
 
 // Good news about gold or troops: important, but not a warning, so it reads

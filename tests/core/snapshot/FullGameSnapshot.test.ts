@@ -201,8 +201,11 @@ describe.each(VARIANTS)("full game snapshots: %s", (_, overrides) => {
       // kept for old games; StructureExecutions.test.ts round-trips it.
       // SAMMissile flies only at what a radar's cone sees (SamDispatch), and
       // no nuke of this game crosses one; StructureExecutions.test.ts
-      // round-trips it.
+      // round-trips it. Diplomacy comes only from a player's own war, peace or
+      // intel intent, which no scripted player sends (nations declare war
+      // directly); Diplomacy.test.ts round-trips it.
       const neverStored = new Set([
+        "Diplomacy",
         "Pause",
         "CrowdControl",
         "Orbital",

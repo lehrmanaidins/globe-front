@@ -8,7 +8,7 @@ import {
   WeightedPort,
 } from "@openfront/engine/execution/PortExecution";
 import { Game, Player } from "@openfront/engine/game/Game";
-import { setup } from "./util/Setup";
+import { setupNeutral } from "./util/Setup";
 
 const totalWeight = (ports: WeightedPort[]) =>
   ports.reduce((sum, p) => sum + p.weight, 0);
@@ -19,7 +19,7 @@ let other: Player;
 
 describe("PortExecution", () => {
   beforeEach(async () => {
-    game = await setup("half_land_half_ocean", { instantBuild: true }, [
+    game = await setupNeutral("half_land_half_ocean", { instantBuild: true }, [
       new PlayerInfo("player", PlayerType.Human, null, "player_id"),
       new PlayerInfo("other", PlayerType.Human, null, "other_id"),
     ]);

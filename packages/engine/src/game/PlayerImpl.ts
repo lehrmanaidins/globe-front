@@ -10,6 +10,7 @@ import {
   GameType,
   Gold,
   MAX_UPGRADE_AMOUNT,
+  MessageType,
   PlayerBuildable,
   PlayerBuildableUnitType,
   PlayerID,
@@ -199,6 +200,10 @@ export class PlayerImpl implements Player {
   private _betrayalCount: number = 0;
 
   private embargoes = new Map<PlayerID, Embargo>();
+  /** Declared wars; GameImpl keeps both sides' sets in step. */
+  public _wars = new Set<Player>();
+  /** Players this one has offered peace to. */
+  public _peaceOffers = new Set<Player>();
 
   public _borderTiles = new TileSet();
 
@@ -369,6 +374,28 @@ export class PlayerImpl implements Player {
       }
     }
 
+    const wars =
+      this._wars.size === 0
+        ? EMPTY_NUMBER_ARRAY
+        : sortedSmallIDs([...this._wars]);
+    const peaceRequests =
+      this._peaceOffers.size === 0
+        ? EMPTY_NUMBER_ARRAY
+        : sortedSmallIDs([...this._peaceOffers]);
+    let intelPartners = EMPTY_NUMBER_ARRAY;
+    let intelRequests = EMPTY_NUMBER_ARRAY;
+    for (const a of alliances) {
+      if (a.sharesIntel()) {
+        if (intelPartners === EMPTY_NUMBER_ARRAY) intelPartners = [];
+        intelPartners.push(a.other(this).smallID());
+      } else if (a.intelRequestedBy(this)) {
+        if (intelRequests === EMPTY_NUMBER_ARRAY) intelRequests = [];
+        intelRequests.push(a.other(this).smallID());
+      }
+    }
+    if (intelPartners.length > 1) intelPartners.sort((x, y) => x - y);
+    if (intelRequests.length > 1) intelRequests.sort((x, y) => x - y);
+
     let targets = EMPTY_NUMBER_ARRAY;
     if (this.targets_.length > 0) {
       const t = this.targets();
@@ -443,6 +470,10 @@ export class PlayerImpl implements Player {
       troops: this.troops(),
       allies: allies,
       embargoes: embargoes,
+      wars,
+      peaceRequests,
+      intelPartners,
+      intelRequests,
       isTraitor: this.isTraitor(),
       traitorRemainingTicks: this.getTraitorRemainingTicks(),
       inDoomsdayClock: this.inDoomsdayClock(),
@@ -1284,7 +1315,126 @@ export class PlayerImpl implements Player {
   canTrade(other: Player): boolean {
     const embargo =
       other.hasEmbargoAgainst(this) || this.hasEmbargoAgainst(other);
-    return !embargo && other.id() !== this.id();
+    return !embargo && other.id() !== this.id() && !this.isAtWarWith(other);
+  }
+
+  isAtWarWith(other: Player): boolean {
+    return this._wars.has(other);
+  }
+
+  wars(): Player[] {
+    return [...this._wars];
+  }
+
+  isHostileTo(other: Player): boolean {
+    if (other === this) return false;
+    if (this.isOnSameTeam(other) || this.isAlliedWith(other)) return false;
+    if (this.type() === PlayerType.Bot || other.type() === PlayerType.Bot) {
+      return true;
+    }
+    if (this.isRivalTeam(other)) return true;
+    return this._wars.has(other);
+  }
+
+  /** Both on (different) teams: team games are fought from the start. */
+  private isRivalTeam(other: Player): boolean {
+    const a = this.team();
+    const b = other.team();
+    return (
+      a !== null &&
+      b !== null &&
+      a !== ColoredTeams.Bot &&
+      b !== ColoredTeams.Bot &&
+      a !== b
+    );
+  }
+
+  canDeclareWar(other: Player): boolean {
+    return (
+      other !== this &&
+      this.isAlive() &&
+      other.isAlive() &&
+      !this.isFriendly(other, true) &&
+      !this.isHostileTo(other)
+    );
+  }
+
+  declareWar(other: Player): void {
+    this.mg.declareWar(this, other);
+  }
+
+  hasOfferedPeaceTo(other: Player): boolean {
+    return this._peaceOffers.has(other);
+  }
+
+  requestPeace(other: Player): void {
+    if (!this.isAtWarWith(other)) return;
+    if (other.hasOfferedPeaceTo(this)) {
+      this.mg.makePeace(this, other);
+      return;
+    }
+    if (this._peaceOffers.has(other)) return;
+    this._peaceOffers.add(other);
+    this.mg.displayMessage(
+      "events_display.peace_offered",
+      MessageType.PEACE_REQUEST,
+      other.id(),
+      undefined,
+      { name: this.displayName() },
+      undefined,
+      this.id(),
+    );
+  }
+
+  sharesIntelWith(other: Player): boolean {
+    if (other === this || this.isOnSameTeam(other)) return true;
+    return this.allianceWith(other)?.sharesIntel() ?? false;
+  }
+
+  requestSharedIntel(other: Player): void {
+    const alliance = this.allianceWith(other);
+    if (alliance === null || alliance.sharesIntel()) return;
+    if (alliance.intelRequestedBy(this)) return;
+    alliance.requestIntel(this);
+    const on = alliance.sharesIntel();
+    this.mg.displayMessage(
+      on ? "events_display.intel_shared" : "events_display.intel_offered",
+      MessageType.SHARED_INTEL,
+      other.id(),
+      undefined,
+      { name: this.displayName() },
+      undefined,
+      this.id(),
+    );
+    if (on) {
+      this.mg.displayMessage(
+        "events_display.intel_shared",
+        MessageType.SHARED_INTEL,
+        this.id(),
+        undefined,
+        { name: other.displayName() },
+        undefined,
+        other.id(),
+      );
+    }
+  }
+
+  stopSharedIntel(other: Player): void {
+    const alliance = this.allianceWith(other);
+    if (alliance === null) return;
+    const wasOn = alliance.sharesIntel();
+    alliance.stopIntel();
+    if (wasOn) {
+      this.mg.displayMessage(
+        "events_display.intel_stopped",
+        MessageType.SHARED_INTEL,
+        other.id(),
+        undefined,
+        { name: this.displayName() },
+        undefined,
+        this.id(),
+      );
+    }
   }
 
   getEmbargoes(): Embargo[] {
@@ -1693,8 +1843,11 @@ export class PlayerImpl implements Player {
         return this.warshipSpawn(targetTile);
       case UnitType.Satellite:
         return this.orbitalSpawn(targetTile, unitType);
-      case UnitType.RodFromGod:
+      case UnitType.RodFromGod: {
+        const owner = this.mg.owner(targetTile);
+        if (owner.isPlayer() && !this.mayStrike(owner)) return false;
         return this.rodSatellite(targetTile)?.tile() ?? false;
+      }
       case UnitType.TradePlane:
         return this.units(UnitType.Airport).find((u) => u.tile() === targetTile)
           ? targetTile
@@ -1725,6 +1878,8 @@ export class PlayerImpl implements Player {
       if (this.isOnSameTeam(owner) && !gameOver) {
         return false;
       }
+      // Only an enemy's land (or our own, or free land) may be struck.
+      if (!gameOver && !this.mayStrike(owner)) return false;
     }
     const config = mg.config();
 
@@ -1946,8 +2101,25 @@ export class PlayerImpl implements Player {
    * within air range of the target. Paratroopers jump onto land that isn't
    * ours.
    */
+  /**
+   * Whether a strike (a nuke, a rod, a bomber, paratroopers) may target
+   * `owner`'s land: our own, or an enemy's. Neutrals and allies are off
+   * limits (a nation's AI declares war before striking; see readyForWar).
+   */
+  private mayStrike(owner: Player): boolean {
+    return owner === this || this.isHostileTo(owner);
+  }
+
   airSpawn(tile: TileRef, type: UnitType): TileRef | false {
     const mg = this.mg;
+    const target = mg.owner(tile);
+    if (
+      type !== UnitType.TradePlane &&
+      target.isPlayer() &&
+      !this.mayStrike(target)
+    ) {
+      return false;
+    }
     if (type === UnitType.Paratrooper) {
       if (!mg.isLand(tile) || mg.isImpassable(tile)) return false;
       if (mg.owner(tile) === this) return false;
@@ -2153,13 +2325,24 @@ export class PlayerImpl implements Player {
     return isSpawnImmune(this, this.mg);
   }
 
+  /**
+   * Whether this player may fight `player` now: they must be hostile
+   * (isHostileTo), or a disconnected teammate or ally whose land is up for
+   * taking, and spawn immunity must not shield them. With
+   * `treatAFKFriendly`, a disconnected friend stays off-limits (warships
+   * leave its units alone).
+   */
   public canAttackPlayer(
     player: Player,
     treatAFKFriendly: boolean = false,
   ): boolean {
+    if (spawnImmunityBlocksAttack(this, player, this.mg)) return false;
+    if (this.isHostileTo(player)) return true;
     return (
-      !spawnImmunityBlocksAttack(this, player, this.mg) &&
-      !this.isFriendly(player, treatAFKFriendly)
+      !treatAFKFriendly &&
+      player !== this &&
+      player.isDisconnected() &&
+      this.isFriendly(player, true)
     );
   }
 
@@ -2222,6 +2405,8 @@ export class PlayerImpl implements Player {
       markedDoomsdayClockTick: this.markedDoomsdayClockTick,
       rottedAtTick: this.rottedAtTick,
       betrayalCount: this._betrayalCount,
+      wars: [...this._wars].map((p) => w.player(p)),
+      peaceOffers: [...this._peaceOffers].map((p) => w.player(p)),
       embargoes: [...this.embargoes.values()].map((e) => ({
         target: w.player(e.target),
         createdAt: e.createdAt,
@@ -2295,6 +2480,8 @@ export class PlayerImpl implements Player {
     this.markedDoomsdayClockTick = s.markedDoomsdayClockTick;
     this.rottedAtTick = s.rottedAtTick;
     this._betrayalCount = s.betrayalCount;
+    this._wars = new Set(s.wars.map((p) => r.player(p)));
+    this._peaceOffers = new Set(s.peaceOffers.map((p) => r.player(p)));
     this.embargoes = new Map();
     for (const e of s.embargoes) {
       this.embargoes.set(r.playerID(e.target), {
@@ -2353,10 +2540,12 @@ export class PlayerImpl implements Player {
 
 export const PlayerSnapshot = snapshotType({
   name: "Player",
-  version: 2,
+  version: 3,
   migrations: {
     // v1 had no scenario nations, so none was playable.
     1: (d) => ({ ...d, playable: false }),
+    // v2 had no declared wars: everyone starts the restored game neutral.
+    2: (d) => ({ ...d, wars: [], peaceOffers: [] }),
   },
   schema: z.object({
     smallID: zInt(),
@@ -2375,6 +2564,8 @@ export const PlayerSnapshot = snapshotType({
     markedDoomsdayClockTick: zInt(),
     rottedAtTick: zInt(),
     betrayalCount: zInt(),
+    wars: z.array(zPlayerRef()),
+    peaceOffers: z.array(zPlayerRef()),
     embargoes: z.array(
       z.object({
         target: zPlayerRef(),
@@ -2425,3 +2616,7 @@ export const PlayerSnapshot = snapshotType({
   }),
 });
 export type PlayerState = z.infer<typeof PlayerSnapshot.schema>;
+
+function sortedSmallIDs(players: Player[]): number[] {
+  return players.map((p) => p.smallID()).sort((a, b) => a - b);
+}

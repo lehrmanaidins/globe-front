@@ -285,6 +285,14 @@ export interface PlayerUpdate {
   troops?: number;
   allies?: number[];
   embargoes?: Set<PlayerID>;
+  /** Small ids of the players this one is at war with (sorted). */
+  wars?: number[];
+  /** Small ids this player has offered peace to (sorted). */
+  peaceRequests?: number[];
+  /** Small ids of the allies this one shares intelligence with (sorted). */
+  intelPartners?: number[];
+  /** Small ids of the allies this player has offered shared intelligence to (sorted). */
+  intelRequests?: number[];
   isTraitor?: boolean;
   traitorRemainingTicks?: number;
   inDoomsdayClock?: boolean;

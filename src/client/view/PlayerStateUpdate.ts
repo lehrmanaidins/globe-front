@@ -42,6 +42,16 @@ export function applyStateUpdate(target: PlayerState, pu: PlayerUpdate): void {
   // mutable arrays with per-tick update payloads.
   if (pu.allies !== undefined) target.allies = pu.allies.slice();
   if (pu.targets !== undefined) target.targets = pu.targets.slice();
+  if (pu.wars !== undefined) target.wars = pu.wars.slice();
+  if (pu.peaceRequests !== undefined) {
+    target.peaceRequests = pu.peaceRequests.slice();
+  }
+  if (pu.intelPartners !== undefined) {
+    target.intelPartners = pu.intelPartners.slice();
+  }
+  if (pu.intelRequests !== undefined) {
+    target.intelRequests = pu.intelRequests.slice();
+  }
   if (pu.outgoingAllianceRequests !== undefined) {
     target.outgoingAllianceRequests = pu.outgoingAllianceRequests.slice();
   }

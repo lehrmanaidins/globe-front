@@ -24,6 +24,7 @@ import type {
   SnapshotWriter,
 } from "../snapshot/SnapshotContext";
 import { AttackExecution } from "./AttackExecution";
+import { readyForWar } from "./utils/War";
 
 /** How often an airport may send a trade plane, in ticks. */
 export const AIRPORT_INTERVAL = 50;
@@ -296,6 +297,9 @@ export class AirStrikeExecution implements Execution {
 
   private takeOff(): boolean {
     if (!this.mg.isValidRef(this.target)) return false;
+    if (!readyForWar(this.mg, this.owner, this.mg.owner(this.target))) {
+      return false;
+    }
     const spawn = this.owner.canBuild(this.type, this.target);
     if (spawn === false) return false;
     if (this.type === UnitType.Paratrooper) {
@@ -352,7 +356,7 @@ export class AirStrikeExecution implements Execution {
         (u) =>
           u.isActive() &&
           u.owner() !== this.owner &&
-          !this.owner.isFriendly(u.owner(), true),
+          this.owner.isHostileTo(u.owner()),
       )
       .sort((a, b) => a.id() - b.id());
     for (const u of hits) {
@@ -366,7 +370,7 @@ export class AirStrikeExecution implements Execution {
     if (
       owner.isPlayer() &&
       owner !== this.owner &&
-      !this.owner.isFriendly(owner, true)
+      this.owner.isHostileTo(owner)
     ) {
       owner.removeTroops(Math.floor(owner.troops() * 0.05));
     }
@@ -382,7 +386,7 @@ export class AirStrikeExecution implements Execution {
     }
     if (
       !mg.isLand(this.target) ||
-      (target.isPlayer() && this.owner.isFriendly(target))
+      (target.isPlayer() && !this.owner.isHostileTo(target))
     ) {
       // Nowhere to land: the troops fly home.
       this.owner.addTroops(troops);

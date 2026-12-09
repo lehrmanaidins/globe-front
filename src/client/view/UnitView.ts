@@ -34,6 +34,8 @@ export class UnitView implements UnitLike {
   public _hiddenFromMe = false;
   /** A nuke the local player has seen: it stays shown until it's gone. */
   public _seenByMe = false;
+  /** Whether the local player has had a look at it yet (shown or not). */
+  public _judged = false;
   public lastPos: TileRef[] = [];
   /** Long-lived renderer state — mutated in place by update(). */
   public state: UnitState;

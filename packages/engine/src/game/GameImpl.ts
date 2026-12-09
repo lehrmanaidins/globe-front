@@ -526,11 +526,78 @@ export class GameImpl implements Game {
       this._ticks,
       this.nextAllianceID++,
     );
+    // Allies are at peace: an alliance ends a war between them.
+    this.endWar(requestor as PlayerImpl, recipient as PlayerImpl);
     (requestor as PlayerImpl)._alliances.push(alliance);
     (recipient as PlayerImpl)._alliances.push(alliance);
     this.stats().allianceFormed(requestor);
     this.stats().allianceFormed(recipient);
     return alliance;
+  }
+
+  declareWar(declarer: Player, target: Player): void {
+    if (!declarer.canDeclareWar(target)) return;
+    const a = declarer as PlayerImpl;
+    const b = target as PlayerImpl;
+    a._wars.add(b);
+    b._wars.add(a);
+    a._peaceOffers.delete(b);
+    b._peaceOffers.delete(a);
+    // Nobody likes having war declared on them.
+    b.updateRelation(a, -50);
+    // No alliance between enemies: pending requests between them fail.
+    for (const ar of this.allianceRequests.filter(
+      (r) =>
+        (r.requestor() === a && r.recipient() === b) ||
+        (r.requestor() === b && r.recipient() === a),
+    )) {
+      this.rejectAllianceRequest(ar);
+    }
+    this.displayMessage(
+      "events_display.war_declared_on_you",
+      MessageType.WAR_DECLARED,
+      b.id(),
+      undefined,
+      { name: a.displayName() },
+      undefined,
+      a.id(),
+    );
+    this.displayMessage(
+      "events_display.you_declared_war",
+      MessageType.WAR_DECLARED,
+      a.id(),
+      undefined,
+      { name: b.displayName() },
+      undefined,
+      b.id(),
+    );
+  }
+
+  makePeace(p1: Player, p2: Player): void {
+    if (!p1.isAtWarWith(p2)) return;
+    this.endWar(p1 as PlayerImpl, p2 as PlayerImpl);
+    for (const [to, other] of [
+      [p1, p2],
+      [p2, p1],
+    ] as const) {
+      this.displayMessage(
+        "events_display.peace_made",
+        MessageType.PEACE_MADE,
+        to.id(),
+        undefined,
+        { name: other.displayName() },
+        undefined,
+        other.id(),
+      );
+    }
+  }
+
+  /** Back to neutral, with no update or message. */
+  private endWar(a: PlayerImpl, b: PlayerImpl): void {
+    a._wars.delete(b);
+    b._wars.delete(a);
+    a._peaceOffers.delete(b);
+    b._peaceOffers.delete(a);
   }
 
   /**
@@ -980,6 +1047,13 @@ export class GameImpl implements Game {
       this.config().startManpower(playerInfo),
       team ?? this.maybeAssignTeam(playerInfo),
     );
+    if (this.config().playersStartAtWar()) {
+      for (const other of this._playersBySmallID) {
+        if (!(other instanceof PlayerImpl)) continue;
+        player._wars.add(other);
+        other._wars.add(player);
+      }
+    }
     this._playersBySmallID.push(player);
     this.nextPlayerID++;
     this._players.set(playerInfo.id, player);

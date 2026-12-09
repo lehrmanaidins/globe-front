@@ -87,6 +87,14 @@ export interface PlayerState {
   lastDeleteUnitTick: number;
   allies: number[];
   embargoes: number[];
+  /** Small ids at war with this player (sorted). */
+  wars: number[];
+  /** Small ids this player has offered peace to. */
+  peaceRequests: number[];
+  /** Small ids of allies sharing intelligence with this player. */
+  intelPartners: number[];
+  /** Small ids of allies this player has offered shared intelligence to. */
+  intelRequests: number[];
   targets: number[];
   outgoingAttacks: AttackData[];
   incomingAttacks: AttackData[];

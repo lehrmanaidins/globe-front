@@ -52,6 +52,7 @@ import {
   SendAllianceRequestIntentEvent,
   SendBreakAllianceIntentEvent,
   SendEmbargoAllIntentEvent,
+  SendDiplomacyIntentEvent,
   SendEmbargoIntentEvent,
   SendEmojiIntentEvent,
   SendTargetPlayerIntentEvent,
@@ -400,6 +401,88 @@ export class PlayerPanel extends LitElement implements Controller {
     e.stopPropagation();
     this.eventBus.emit(new SendEmbargoIntentEvent(other, "start"));
     this.hide();
+  }
+
+  private handleDiplomacyClick(
+    e: Event,
+    other: PlayerView,
+    action: SendDiplomacyIntentEvent["action"],
+  ) {
+    e.stopPropagation();
+    this.eventBus.emit(new SendDiplomacyIntentEvent(other, action));
+    this.hide();
+  }
+
+  /** War and peace; shared intelligence with an ally. */
+  private renderDiplomacy(my: PlayerView, other: PlayerView) {
+    const i = this.actions?.interaction;
+    if (i === undefined) return html``;
+    const buttons = [];
+    if (i.canDeclareWar) {
+      buttons.push(
+        actionButton({
+          onClick: (e: MouseEvent) =>
+            this.handleDiplomacyClick(e, other, "declare_war"),
+          icon: "sword",
+          title: translateText("player_panel.declare_war"),
+          label: translateText("player_panel.declare_war"),
+          type: "red",
+        }),
+      );
+    }
+    if (i.atWar) {
+      const label = i.peaceOffered
+        ? translateText("player_panel.accept_peace")
+        : i.canRequestPeace
+          ? translateText("player_panel.offer_peace")
+          : translateText("player_panel.peace_offered");
+      buttons.push(
+        actionButton({
+          onClick: (e: MouseEvent) =>
+            this.handleDiplomacyClick(e, other, "peace"),
+          icon: i.canRequestPeace ? "alliance-request" : "hourglass",
+          title: label,
+          label,
+          type: "green",
+          disabled: !i.canRequestPeace,
+        }),
+      );
+    }
+    if (my.isAlliedWith(other)) {
+      if (i.sharesIntel) {
+        buttons.push(
+          actionButton({
+            onClick: (e: MouseEvent) =>
+              this.handleDiplomacyClick(e, other, "intel_stop"),
+            icon: "radar",
+            title: translateText("player_panel.stop_intel"),
+            label: translateText("player_panel.stop_intel"),
+            type: "yellow",
+          }),
+        );
+      } else {
+        const label = i.intelOffered
+          ? translateText("player_panel.accept_intel")
+          : i.canRequestIntel
+            ? translateText("player_panel.share_intel")
+            : translateText("player_panel.intel_offered");
+        buttons.push(
+          actionButton({
+            onClick: (e: MouseEvent) =>
+              this.handleDiplomacyClick(e, other, "intel_request"),
+            icon: i.canRequestIntel ? "radar" : "hourglass",
+            title: label,
+            label,
+            type: "sky",
+            disabled: !i.canRequestIntel,
+          }),
+        );
+      }
+    }
+    if (buttons.length === 0) return html``;
+    return html`<div class="grid auto-cols-fr grid-flow-col gap-1">
+      ${buttons}
+    </div>`;
   }
 
   private handleStopEmbargoClick(
@@ -1203,6 +1286,7 @@ export class PlayerPanel extends LitElement implements Controller {
                       : ""
                   }
                 </div>
+                ${this.renderDiplomacy(my, other)}
               `
         }
         ${
